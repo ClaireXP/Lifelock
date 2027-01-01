@@ -31,7 +31,7 @@ The public environment variables are:
 
 1. Create a Supabase project on its **Free** plan. Do not enable billing. Create a Google Cloud project, enable the Google Calendar API, configure the OAuth consent screen, and add your two Google accounts as test users when using Google testing mode.
 2. Configure Google as a Supabase Auth provider using its documented callback URL. Add the deployed app URL and local URL to Supabase's allowed redirect URLs. Keep the Google client secret in Supabase's provider settings, never in the app's public configuration.
-3. Using an owner-controlled database session, apply `supabase/migrations/20260101000000_lifelock_core.sql`, then `supabase/migrations/20260101000001_lifelock_settlement_cron.sql`, then `supabase/migrations/20260101000002_lifelock_rewards.sql`, then `supabase/migrations/20260101000006_lifelock_task_times.sql`, then `supabase/calendar/calendar.sql`, then the files in `supabase/push` in the order described by `supabase/push/SETUP.md`, then `supabase/migrations/20260101000003_lifelock_water.sql`, then `supabase/migrations/20260101000004_lifelock_goals.sql`, then `supabase/migrations/20260101000005_lifelock_pets.sql`, then `supabase/pets/species.sql` (the pet roster; safe to rerun), then `supabase/migrations/20260101000007_lifelock_kudos.sql`, `20260101000008_lifelock_full_period_bonuses.sql`, `20260101000009_lifelock_shop_prices.sql` and `20260101000010_lifelock_streak_milestones.sql`. Review any warnings; in particular, verify that the `lifelock-settle` cron job exists and actually runs. Applying the files creates database objects and is intended for a new project; do not blindly rerun them.
+3. Using an owner-controlled database session, apply `supabase/migrations/20260101000000_lifelock_core.sql`, then `supabase/migrations/20260101000001_lifelock_settlement_cron.sql`, then `supabase/migrations/20260101000002_lifelock_rewards.sql`, then `supabase/migrations/20260101000006_lifelock_task_times.sql`, then `supabase/calendar/calendar.sql`, then the files in `supabase/push` in the order described by `supabase/push/SETUP.md`, then `supabase/migrations/20260101000003_lifelock_water.sql`, then `supabase/migrations/20260101000004_lifelock_goals.sql`, then `supabase/migrations/20260101000005_lifelock_pets.sql`, then `supabase/pets/species.sql` (the pet roster; safe to rerun), then `supabase/migrations/20260101000007_lifelock_kudos.sql`, `20260101000008_lifelock_full_period_bonuses.sql`, `20260101000009_lifelock_shop_prices.sql`, `20260101000010_lifelock_streak_milestones.sql` and `20260101000011_lifelock_live_steps.sql`. Review any warnings; in particular, verify that the `lifelock-settle` cron job exists and actually runs. Applying the files creates database objects and is intended for a new project; do not blindly rerun them.
 4. As database owner, add the two approved Google emails to the private allowlist. For example, replace the example values **in your private admin session**, not in a committed file:
 
    ```sql
@@ -82,7 +82,7 @@ In **Settings → Goals** each person sets one daily target for **water** (cups)
 - **Weekly** (Mon–Sun): the target is the daily goal × 7. A bonus only pays for a week or month the goal covered from its first day; a goal set mid-period shows "bonus starts next week/month". Water, sleep and steps pay as soon as the week's total reaches it; screen time pays once every day is logged and the total stays within the limit. +50 XP and 25 coins.
 - **Monthly**: same rule over the calendar month. +200 XP and 100 coins.
 
-Days before a goal was first set don't count toward its week or month. A correction that undoes a goal takes the reward back (coins only down to zero), and re-earning never pays twice. Partners can see each other's goals, logged numbers and bonuses. Because the check-in logs yesterday, on the first day of a week or month the Week/Month rings for screen time, sleep and steps show the previous period, labeled "(last week)" / "(last month)". The old monthly step goal (`step_goals`) is carried over once and no longer used.
+Days before a goal was first set don't count toward its week or month. A correction that undoes a goal takes the reward back (coins only down to zero), and re-earning never pays twice. Partners can see each other's goals, logged numbers and bonuses. Because the check-in logs yesterday, on the first day of a week or month the Week/Month rings for screen time and sleep show the previous period, labeled "(last week)" / "(last month)". Steps and water count today live. The old monthly step goal (`step_goals`) is carried over once and no longer used.
 
 ### Pets
 
@@ -111,9 +111,14 @@ The **Daily check-in** (button on Home) asks each person to log **yesterday's** 
 
 - **Screen time** (Settings → Screen Time → See All Activity → Day)
 - **Sleep** (Health → Sleep)
-- **Steps** (Health → Steps)
+- **Steps** (Health → Steps) — confirms the count you tracked live yesterday, or enter it if you didn't
+- **Water** (only when you have a water goal) — confirms yesterday's cups; fix the number if you forgot to log some
 
-Each number is scored against your goal (see **Goals** above): +10 XP per goal hit, plus any weekly/monthly bonus it completes. Only yesterday can be logged, and each number is final once submitted. The numbers are self-reported and visible to both partners.
+Each number is scored against your goal (see **Goals** above): +10 XP per goal hit, plus any weekly/monthly bonus it completes. Only yesterday can be logged, and each number is final once submitted. Confirming water or steps in the check-in updates the XP and goal bonuses but doesn't tick yesterday's water/steps task, so log during the day to keep your streak. Numbers you never confirm simply stand as tracked. The numbers are self-reported and visible to both partners.
+
+### Live steps
+
+Once you set a steps goal, Lifelock adds a daily **👟 Walk your steps** task assigned to you (delete it if you don't want it; it won't come back). Tap its ring, or the Steps ring on Home, to update today's steps throughout the day: quick-add 500–5,000, add a custom amount, or set the total you see in Health. It checks itself off when you reach the goal and, like water, counts toward your streak. The Steps rings show today's running total.
 
 To fix a typo, use **Fix a mistake** on the check-in card. It needs the shared admin password (the same one used for deleting tasks, with the same lockout after repeated wrong attempts), works on your own check-ins from the last 7 days, and can change only numbers that were already logged. XP is recalculated from the corrected numbers, so it can go down; the difference is applied on the day of the correction. A level-up already earned is not taken back.
 

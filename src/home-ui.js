@@ -9,6 +9,7 @@ import { todayAgenda } from "./task-model.js";
 import { button, element } from "./ui.js";
 import { completionToggle, openTaskActions, openTaskForm, taskLabel } from "./tasks-ui.js";
 import { openWaterSheet } from "./water-ui.js";
+import { openStepsSheet } from "./steps-ui.js";
 
 function progressBar(fraction, label) {
   const bar = element("div", { className: "progress", role: "progressbar", "aria-label": label,
@@ -43,7 +44,7 @@ export function mountHome(container, store, { goTo, openCheckIn }) {
       element("span", { className: "big-emoji", "aria-hidden": "true" }, "🐾"),
       element("span", { className: "grow" }, element("strong", {}, "Pets"), element("span", { className: "muted tiny entry-count" }, "Compendium")),
       element("span", { className: "chevron", "aria-hidden": "true" }, "›")));
-  const goals = goalsHomeCard(store, { openCheckIn, openWater: () => openWaterSheet(store) });
+  const goals = goalsHomeCard(store, { openCheckIn, openWater: () => openWaterSheet(store), openSteps: () => openStepsSheet(store) });
   const rivalry = rivalryCard(store);
   const kudos = kudosCard(store);
   container.replaceChildren(hero, stats, milestone, entries, checkInRow, kudos.node, goals.node, egg, today, waiting, partner, rivalry.node);
@@ -75,7 +76,7 @@ export function mountHome(container, store, { goTo, openCheckIn }) {
       element("strong", {}, checkIn.done ? "Yesterday logged" : checkIn.started ? "Finish yesterday's check-in" : "Log yesterday's check-in"),
       element("span", { className: "muted small" }, checkIn.done
         ? `+${checkIn.earned} XP from your goals`
-        : "Sleep, steps & screen time vs your goals")),
+        : "Confirm steps & water · log sleep & screen time")),
     element("span", { className: "chevron", "aria-hidden": "true" }, "›")));
   }
 

@@ -17,7 +17,7 @@ export const METRICS = [
     column: "screen_minutes", goalColumn: "screen_goal", min: 15, max: 1440 },
   { id: "sleep", icon: "😴", label: "Sleep", color: "#b084ff", atMost: false,
     column: "sleep_minutes", goalColumn: "sleep_goal", min: 60, max: 1440 },
-  { id: "steps", icon: "👟", label: "Steps", color: "#35c98f", atMost: false,
+  { id: "steps", icon: "👟", label: "Steps", color: "#35c98f", atMost: false, today: true,
     column: "steps", goalColumn: "step_goal", min: 1000, max: 100000 },
 ];
 
@@ -49,7 +49,7 @@ export function periodBounds(date, period) {
   return { start: date, end: addDays(date, 1) };
 }
 
-// The most recent day that can be logged: today for water, yesterday for the check-in.
+// The most recent day that can be logged: today for water and steps, yesterday for the check-in.
 export function latestDay(metric, today) {
   return metricById(metric).today ? today : addDays(today, -1);
 }

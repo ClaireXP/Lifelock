@@ -647,6 +647,47 @@ async function main () {
   assert.equal((await one(`select count(*)::int as n from public.ledger where user_id='${B}' and kind='streak_milestone'`)).n, 1)
   assert.equal((await one('select xp from lifelock_private.streak_milestone(4)')).xp, null)
   assert.deepEqual(await one('select xp::int, coins::int from lifelock_private.streak_milestone(500)'), { xp: 300, coins: 200 })
+
+  await owner()
+  await exec(fs.readFileSync(migration.replace('000000_lifelock_core', '000011_lifelock_live_steps'), 'utf8'))
+  await exec(fs.readFileSync(migration.replace('000000_lifelock_core', '000011_lifelock_live_steps'), 'utf8'))
+  const stepTask = (await one(`select task_id from public.step_settings where user_id='${A}'`)).task_id
+  assert.ok(stepTask, 'existing step goals get a daily steps task')
+  assert.equal((await one(`select count(*)::int as n from public.step_settings`)).n, 2, 'rerunning does not add tasks')
+  const myWaterTask = (await one(`select task_id from public.water_settings where user_id='${A}'`)).task_id
+  await exec(`delete from public.health_logs where user_id='${A}' and local_date >= ${yesterday};
+    delete from public.completions where user_id='${A}' and local_date >= ${yesterday};
+    delete from public.water_logs where user_id='${A}' and local_date >= ${yesterday};
+    insert into public.water_logs(user_id, local_date, cups, goal_cups) values ('${A}', ${yesterday}, 3, 6);
+    insert into public.health_logs(user_id, local_date, steps, step_goal, steps_confirmed) values ('${A}', ${yesterday}, 4000, 9000, false)`)
+  const checkInStart = await profileOf(A)
+  await asUser(A)
+  await fails(`select public.log_steps(${yesterday}, 100, 'add')`, /stale local date/)
+  let walked = (await one(`select public.log_steps(${waterDay}, 5000, 'add') as r`)).r
+  assert.deepEqual([walked.steps, walked.completed, walked.task_active], [5000, false, true])
+  walked = (await one(`select public.log_steps(${waterDay}, 4500, 'add') as r`)).r
+  assert.deepEqual([walked.steps, walked.completed], [9500, true])
+  assert.deepEqual(walked.bonuses.filter(c => c.period === 'day').map(c => c.xp), [10], 'reaching the step goal earns 10 XP live')
+  assert.equal((await one(`select completed from public.completions where task_id='${stepTask}' and local_date=${waterDay}`)).completed, true)
+  walked = (await one(`select public.log_steps(${waterDay}, 100, 'set') as r`)).r
+  assert.deepEqual(walked.bonuses.filter(c => c.period === 'day').map(c => c.xp), [-10], 'lowering the total takes it back')
+  assert.equal((await one(`select completed from public.completions where task_id='${stepTask}' and local_date=${waterDay}`)).completed, false)
+  assert.equal((await one(`select steps_confirmed from public.health_logs where user_id='${A}' and local_date=${waterDay}`)).steps_confirmed, false)
+
+  const checked = (await one(`select public.submit_check_in(${yesterday}, 60, 480, 9100, 6) as r`)).r
+  assert.equal(Number(checked.xp_earned), 40, 'water and steps confirmed at goal plus screen and sleep earn 10 XP each')
+  assert.equal(checked.steps, 9100)
+  assert.equal(checked.steps_confirmed, true)
+  assert.equal(Number(checked.water_cups), 6)
+  const waterRow = await one(`select cups, confirmed, xp from public.water_logs where user_id='${A}' and local_date=${yesterday}`)
+  assert.deepEqual([Number(waterRow.cups), waterRow.confirmed, Number(waterRow.xp)], [6, true, 10])
+  assert.equal((await one(`select count(*)::int as n from public.completions where task_id in ('${myWaterTask}','${stepTask}') and local_date=${yesterday}`)).n, 0,
+    'confirming a settled day does not change its tasks')
+  assert.ok((await profileOf(A)).xp - checkInStart.xp >= 40)
+  await fails(`select public.submit_check_in(${yesterday}, null, null, 5000, null)`, /cannot be changed/)
+  await fails(`select public.submit_check_in(${yesterday}, null, null, null, 2)`, /water was already confirmed/)
+  assert.equal(Number((await one(`select public.submit_check_in(${yesterday}, null, null, 9100, 6) as r`)).r.xp_earned), 0, 'retries are harmless')
+  await fails(`select public.submit_check_in(${waterDay}, null, null, null, 2)`, /only yesterday/)
   await owner()
   await db.close()
   console.log('core backend checks passed')

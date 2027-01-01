@@ -41,6 +41,9 @@ const goalCalls = [];
 const healthSubmissions = [];
 const healthCorrections = [];
 let healthLog = null;
+let todaySteps = null;
+const stepSettings = [];
+const stepCalls = [];
 const yesterday = new Date(`${today}T00:00:00Z`);
 yesterday.setUTCDate(yesterday.getUTCDate() - 1);
 const yesterdayDate = yesterday.toISOString().slice(0, 10);
@@ -254,11 +257,24 @@ try {
         goal.daily_target = body.p_target;
         data = { updated: true, goal, bonuses: [] };
       }
-    } else if (name === "submit_health_log") {
+    } else if (name === "submit_health_log" || name === "submit_check_in") {
       const body = request.postDataJSON();
       healthSubmissions.push(body);
       healthLog = logHealth(body.p_local_date, body.p_screen_minutes, body.p_sleep_minutes, body.p_steps);
+      const water = waterLogs.find((row) => row.local_date === body.p_local_date);
+      if (body.p_water_cups != null && water) Object.assign(water, { cups: body.p_water_cups, confirmed: true });
       data = { ...healthLog, xp_earned: healthXp(healthLog), bonuses: [] };
+    } else if (name === "log_steps") {
+      const body = request.postDataJSON();
+      stepCalls.push(body);
+      const goal = healthGoals.find((row) => row.metric === "steps").daily_target;
+      const before = todaySteps?.steps ?? 0;
+      const steps = Math.max(0, body.p_mode === "set" ? body.p_steps : before + body.p_steps);
+      todaySteps = { user_id: userId, local_date: body.p_local_date, steps, step_goal: goal, steps_confirmed: false,
+        screen_minutes: null, sleep_minutes: null, screen_xp: 0, sleep_xp: 0, steps_xp: steps >= goal ? 10 : 0 };
+      const bonuses = steps >= goal && before < goal
+        ? [{ metric: "steps", period: "day", period_start: body.p_local_date, change: "earned", xp: 10, coins: 0 }] : [];
+      data = { local_date: body.p_local_date, steps, goal, completed: steps >= goal, task_active: stepSettings.length > 0, bonuses };
     } else if (name === "correct_health_log") {
       const body = request.postDataJSON();
       healthCorrections.push(body);
@@ -272,7 +288,8 @@ try {
         data = { ...healthLog, updated: true, xp_change: healthXp(healthLog) - before, bonuses: [] };
       }
     }
-    else if (name === "health_logs") data = healthLog ? [healthLog] : [];
+    else if (name === "health_logs") data = [healthLog, todaySteps].filter(Boolean);
+    else if (name === "step_settings") data = stepSettings;
     else if (name === "health_goals") data = healthGoals;
     else if (name === "goal_bonuses") data = [];
     else if (name === "pet_overview") data = { members: [petMember(userId), petMember(partnerId)], events: [] };
@@ -390,7 +407,7 @@ try {
   await checkIn.getByRole("heading", { name: "✅ Yesterday's check-in is done" }).waitFor();
   await page.getByText("Check-in saved · +30 XP!").waitFor();
   assert.deepEqual(healthSubmissions, [{ p_local_date: yesterdayDate, p_screen_minutes: 60,
-    p_sleep_minutes: 480, p_steps: 9000 }]);
+    p_sleep_minutes: 480, p_steps: 9000, p_water_cups: null }]);
   await checkIn.getByRole("button", { name: "Fix a mistake" }).click();
   assert.equal(await checkIn.getByLabel("Corrected steps").inputValue(), "9000");
   await checkIn.getByLabel("Corrected steps").fill("7000");
@@ -406,11 +423,21 @@ try {
   await checkIn.getByText("Screen time 1h · Sleep 8h · Steps 7,000").waitFor();
   await closeSheet();
   await page.getByRole("button", { name: /Yesterday logged/ }).waitFor();
-  await page.getByRole("button", { name: "Steps (yesterday): 7,000 / 9,000, 2,000 to go" }).waitFor();
+  await page.getByRole("button", { name: "Steps: 0 / 9,000, 9,000 to go" }).waitFor();
   await page.locator(".goals-home").getByRole("button", { name: "Week", exact: true }).click();
   await page.locator(".goals-home").getByRole("button", { name: "Week", pressed: true }).waitFor();
-  await page.getByRole("button", { name: /^Steps( \(last week\))?: .* to go/ }).waitFor();
+  await page.getByRole("button", { name: /^Steps: .* to go/ }).waitFor();
   await page.locator(".goals-home").getByRole("button", { name: "Day", exact: true }).click();
+  await page.getByRole("button", { name: "Steps: 0 / 9,000, 9,000 to go" }).click();
+  await sheet.getByRole("button", { name: "+5,000", exact: true }).click();
+  await page.getByText("👟 5,000 of 9,000 steps today.").waitFor();
+  await page.waitForFunction(() => document.querySelector(".water-sheet:not(.busy)"));
+  await sheet.getByLabel("Steps amount").fill("9500");
+  await sheet.getByRole("button", { name: "Set total", exact: true }).click();
+  await page.getByText("👟 Step goal reached: 9,500! +10 XP.").waitFor();
+  assert.deepEqual(stepCalls.map(({ p_steps, p_mode }) => [p_steps, p_mode]), [[5000, "add"], [9500, "set"]]);
+  await closeSheet();
+  await page.getByRole("button", { name: "Steps: 9,500 / 9,000, ✓ goal hit" }).waitFor();
 
   // Pets: filter by tag, pick an egg, switch (timed quests confirm), resume, hatch, favorite, partner's collection.
   await page.getByRole("button", { name: /Pick your first egg/ }).click();
@@ -732,6 +759,29 @@ try {
     [[1, "add"], [0.5, "add"], [4, "add"], [10, "set"]]);
   await closeSheet();
   await tasksPanel.getByRole("button", { name: /Log water for 💧 Drink water: 10 of 10 cups/ }).waitFor();
+
+  // Live steps task, then confirming yesterday's tracked water in the check-in.
+  const stepTaskId = "30000000-0000-0000-0000-000000000002";
+  tasks.push({ id: stepTaskId, title: "👟 Walk your steps", details: null, kind: "daily", target: null,
+    due_date: null, visibility: "owner", created_by: userId });
+  assignments.push({ task_id: stepTaskId, user_id: userId });
+  stepSettings.push({ user_id: userId, task_id: stepTaskId });
+  waterLogs.find((row) => row.local_date === yesterdayDate).confirmed = false;
+  await page.evaluate(() => window.dispatchEvent(new Event("lifelock:refresh")));
+  await tasksPanel.getByRole("button", { name: "Log steps for 👟 Walk your steps: 9,500 of 9,000 steps" }).click();
+  await sheet.getByText("🎉 Goal reached! Your steps task is checked off.").waitFor();
+  await closeSheet();
+  await page.locator('[data-tab="home"]').click();
+  await page.getByRole("button", { name: /Finish yesterday's check-in/ }).click();
+  assert.equal(await checkIn.getByLabel("Water cups").inputValue(), "11");
+  await checkIn.getByLabel("Water cups").fill("10");
+  await checkIn.getByRole("button", { name: "Submit check-in" }).click();
+  await checkIn.getByRole("heading", { name: "✅ Yesterday's check-in is done" }).waitFor();
+  assert.deepEqual(healthSubmissions.at(-1), { p_local_date: yesterdayDate, p_screen_minutes: 60,
+    p_sleep_minutes: 480, p_steps: 7000, p_water_cups: 10 });
+  await checkIn.getByText("💧 Water: 10 cups").waitFor();
+  await closeSheet();
+  await page.locator('[data-tab="tasks"]').click();
 
   await tasksPanel.getByRole("button", { name: "More actions for Read together" }).click();
   await sheet.getByRole("button", { name: "Delete task" }).click();

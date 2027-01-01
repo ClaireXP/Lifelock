@@ -3,6 +3,7 @@ import { button, element, errorMessage } from "./ui.js";
 import { reminderControl } from "./reminder-ui.js";
 import { confirmSheet, createSheet } from "./sheet.js";
 import { isWaterTask, openWaterSheet, waterLabel, waterToggle } from "./water-ui.js";
+import { isStepsTask, openStepsSheet, stepsLabel, stepsToggle } from "./steps-ui.js";
 import { kudosOpportunities, openKudosSheet } from "./kudos-ui.js";
 import { VOID_PRICE } from "./shop-ui.js";
 
@@ -16,6 +17,7 @@ export function completionToggle(store, task, status) {
   const { data, user } = store;
   const mine = data.assignments.some((entry) => entry.task_id === task.id && entry.user_id === user.id);
   if (mine && !status.voided && isWaterTask(store, task)) return waterToggle(store, task);
+  if (mine && !status.voided && isStepsTask(store, task)) return stepsToggle(store, task);
   const check = element("input", { type: "checkbox", className: "check", "aria-label": `Complete ${task.title}` });
   check.checked = status.completed;
   check.disabled = !mine || status.voided || (!status.canComplete && !status.completed);
@@ -157,7 +159,8 @@ function deleteForm(store, task, sheet) {
 
 export function taskLabel(store, task, status) {
   if (status.voided) return "🛡️ Voided today";
-  return isWaterTask(store, task) ? `💧 ${waterLabel(store)}` : status.label;
+  if (isWaterTask(store, task)) return `💧 ${waterLabel(store)}`;
+  return isStepsTask(store, task) ? `👟 ${stepsLabel(store)}` : status.label;
 }
 
 export function openTaskActions(store, task) {
@@ -170,7 +173,8 @@ export function openTaskActions(store, task) {
   const voidRelevant = task.kind === "daily" || (task.kind === "once" && task.due_date === data.state.local_date)
     || ((task.kind === "weekly" || task.kind === "x_per_week") && sunday && status.canComplete);
   const actions = element("div", { className: "action-list" });
-  const canToggle = mine && !status.voided && !isWaterTask(store, task) && (status.canComplete || status.completed);
+  const canToggle = mine && !status.voided && !isWaterTask(store, task) && !isStepsTask(store, task)
+    && (status.canComplete || status.completed);
   if (canToggle) {
     actions.append(button(status.completed ? "↩️  Mark not done" : "✅  Mark complete", async () => {
       const result = await store.mutate("set_completion", {
@@ -184,6 +188,9 @@ export function openTaskActions(store, task) {
   }
   if (mine && isWaterTask(store, task)) {
     actions.append(button("💧  Log water", () => { sheet.close(); openWaterSheet(store); }, "action-row"));
+  }
+  if (mine && isStepsTask(store, task)) {
+    actions.append(button("👟  Log steps", () => { sheet.close(); openStepsSheet(store); }, "action-row"));
   }
   if (canEdit(task, user.id)) {
     actions.append(button("✏️  Edit task", () => { sheet.close(); openTaskForm(store, task); }, "action-row"));

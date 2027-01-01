@@ -107,7 +107,7 @@ export function goalSettingsCard(store) {
 }
 
 // Home card: rings for each goal over the chosen period, for you and your partner.
-export function goalsHomeCard(store, { openCheckIn, openWater }) {
+export function goalsHomeCard(store, { openCheckIn, openWater, openSteps }) {
   let period = localStorage.getItem(PERIOD_KEY) || "day";
   const section = element("section", { className: "group goals-home" });
 
@@ -126,7 +126,8 @@ export function goalsHomeCard(store, { openCheckIn, openWater }) {
     const caption = !progress ? "Set a goal"
       : `${formatMetric(metric.id, progress.total)} / ${formatMetric(metric.id, progress.target)}`;
     const when = periodLabel(metric.id, period, store.data.state.local_date);
-    const onClick = !progress ? () => store.openSettings?.("goal-settings") : metric.today ? openWater : openCheckIn;
+    const onClick = !progress ? () => store.openSettings?.("goal-settings")
+      : metric.id === "water" ? openWater : metric.id === "steps" ? openSteps : openCheckIn;
     return element("button", { type: "button", className: `goal-tile${progress?.met ? " met" : ""}${progress?.over ? " over" : ""}`,
       "data-metric": metric.id, onClick,
       "aria-label": `${metric.label}${when}: ${progress ? `${caption}, ${progressText(progress)}` : "no goal yet"}` },
@@ -162,14 +163,14 @@ export function goalsHomeCard(store, { openCheckIn, openWater }) {
     const bonus = PERIOD_BONUS[period];
     const partners = data.profiles.filter((profile) => profile.id !== store.user.id);
     const rollover = period !== "day" && periodLabel("sleep", period, data.state.local_date)
-      ? ` Check-ins log yesterday, so screen time, sleep & steps show last ${period} until tomorrow.` : "";
+      ? ` Check-ins log yesterday, so screen time & sleep show last ${period} until tomorrow.` : "";
     section.replaceChildren(
       element("div", { className: "group-head" }, element("h3", { className: "group-title" }, "🎯 Goals"), periods),
       element("div", { className: "goal-grid" }, ...METRICS.map(myTile)),
       ...partners.map(partnerRow),
       element("p", { className: "muted tiny goal-reward" }, bonus
         ? `Hit a goal for the whole ${period}: +${bonus.xp} XP & ${bonus.coins} coins each.${rollover}`
-        : `+${DAILY_GOAL_XP} XP for each goal you hit today. Sleep, steps & screen time count yesterday's check-in.`));
+        : `+${DAILY_GOAL_XP} XP for each goal you hit today. Sleep & screen time count yesterday's check-in.`));
   }
 
   const unsubscribe = store.subscribe(render);

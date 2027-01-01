@@ -1,5 +1,6 @@
 import { DAILY_GOAL_XP, describeBonuses, goalSentence } from "./goals.js";
 import { addDays, dayName, durationMinutes, formatDuration } from "./health.js";
+import { cupsLabel, formatCups, parseCups } from "./water.js";
 import { button, element, errorMessage } from "./ui.js";
 
 const CHECK_IN = [
@@ -131,10 +132,18 @@ export function mountHealth(container, store, onStatus = () => {}) {
     const mine = goals.logs.filter((row) => row.user_id === user.id);
     const log = mine.find((row) => row.local_date === yesterday) || null;
     const targets = Object.fromEntries(CHECK_IN.map((metric) => [metric.id, goalFor(metric.id)]));
-    const earned = log ? CHECK_IN.reduce((total, metric) => total + Number(log[metric.xp] ?? 0), 0) : 0;
-    const done = Boolean(log) && CHECK_IN.every((metric) => log[metric.column] != null);
+    // With live steps, yesterday's tracked steps and water are confirmed here, then locked.
+    const live = store.data.steps.ready;
+    const stepsPending = live && log?.steps != null && log.steps_confirmed === false;
+    const waterGoal = live ? goalFor("water") : null;
+    const waterLog = store.data.water.logs.find((row) => row.user_id === user.id && row.local_date === yesterday) || null;
+    const waterOpen = waterGoal != null && (!waterLog || waterLog.confirmed === false);
+    const earned = (log ? CHECK_IN.reduce((total, metric) => total + Number(log[metric.xp] ?? 0), 0) : 0)
+      + (live && waterLog && waterLog.confirmed !== false ? Number(waterLog.xp ?? 0) : 0);
+    const done = Boolean(log) && CHECK_IN.every((metric) => log[metric.column] != null) && !stepsPending
+      && !(waterOpen && waterLog);
     onStatus({ done, started: Boolean(log), earned, date: yesterday });
-    const key = JSON.stringify([today, log, targets, goals.ready]);
+    const key = JSON.stringify([today, log, targets, goals.ready, live, waterGoal, waterLog]);
     if (key === drawnKey) return;
     drawnKey = key;
     const recent = mine.filter((row) => row.local_date >= addDays(today, -7) && row.local_date <= yesterday)
@@ -147,7 +156,8 @@ export function mountHealth(container, store, onStatus = () => {}) {
     const entries = CHECK_IN.map((metric) => {
       const goal = targets[metric.id];
       const value = log?.[metric.column];
-      if (value != null) {
+      const pending = metric.id === "steps" && stepsPending;
+      if (value != null && !pending) {
         const snapshot = log[metric.goalColumn] ?? goal;
         const hit = snapshot != null && hits(metric, value, snapshot);
         return { metric, node: element("p", { className: `small logged-metric${hit ? " hit" : ""}` },
@@ -171,10 +181,34 @@ export function mountHealth(container, store, onStatus = () => {}) {
         } catch { preview.textContent = "Check the number."; }
       };
       input.inputs.forEach((field) => field.addEventListener("input", update));
+      if (pending) { input.fill(value); update(); }
       return { metric, input, node: element("div", { className: "metric", "data-metric": metric.id },
         element("strong", {}, `${metric.icon} ${metric.label}`),
-        element("span", { className: "muted small" }, metric.hint), input.node, preview) };
+        element("span", { className: "muted small" }, pending
+          ? `You tracked ${show(metric, value)} yesterday. Confirm or fix the final count (${metric.hint}).` : metric.hint),
+        input.node, preview) };
     });
+
+    let waterEntry = null;
+    if (waterOpen && !done) {
+      const cups = element("input", { type: "text", inputmode: "decimal", placeholder: "cups, e.g. 8",
+        "aria-label": "Water cups", autocomplete: "off" });
+      if (waterLog) cups.value = formatCups(waterLog.cups);
+      waterEntry = { read() {
+        if (cups.value.trim() === "") return null;
+        const value = parseCups(cups.value);
+        if (value === null || value > 60) throw new Error("Enter water like 1/2, 1.5, or 8 cups.");
+        return value;
+      }, node: element("div", { className: "metric", "data-metric": "water" },
+        element("strong", {}, "💧 Water"),
+        element("span", { className: "muted small" }, waterLog
+          ? `You tracked ${cupsLabel(waterLog.cups)} yesterday. Confirm or fix the final amount.`
+          : "Forgot to log water yesterday? Add the total (optional)."),
+        cups,
+        element("span", { className: "muted small goal-preview" }, `Goal: ${goalSentence("water", waterLog?.goal_cups ?? waterGoal)} · +${DAILY_GOAL_XP} XP`)) };
+    }
+    const waterDone = live && waterLog && waterLog.confirmed !== false
+      ? element("p", { className: "small logged-metric" }, `💧 Water: ${cupsLabel(waterLog.cups)}`) : null;
 
     const open = entries.filter((entry) => entry.input);
     const summary = done ? element("p", { className: "small" },
@@ -182,8 +216,8 @@ export function mountHealth(container, store, onStatus = () => {}) {
     let form = null;
     if (!done) {
       const submit = element("button", { type: "submit", className: "button" }, "Submit check-in");
-      submit.disabled = !open.length;
-      form = element("form", { className: "formbox health-form" }, ...entries.map((entry) => entry.node),
+      submit.disabled = !open.length && !waterEntry;
+      form = element("form", { className: "formbox health-form" }, ...entries.map((entry) => entry.node), waterEntry?.node,
         element("p", { className: "muted small" }, "Each number is final once submitted (the admin password can fix mistakes)."), submit);
       form.addEventListener("submit", async (event) => {
         event.preventDefault();
@@ -191,17 +225,18 @@ export function mountHealth(container, store, onStatus = () => {}) {
         try {
           for (const metric of CHECK_IN) {
             const entry = entries.find((item) => item.metric === metric);
-            payload[`p_${metric.column}`] = log?.[metric.column] ?? (entry.input ? entry.input.read() : null);
+            payload[`p_${metric.column}`] = entry.input ? entry.input.read() : log?.[metric.column] ?? null;
           }
+          if (live) payload.p_water_cups = waterEntry ? waterEntry.read() : null;
           const fresh = open.filter((entry) => payload[`p_${entry.metric.column}`] !== null);
-          if (!fresh.length) throw new Error("Enter at least one number.");
+          if (!fresh.length && payload.p_water_cups == null) throw new Error("Enter at least one number.");
         } catch (error) {
           notify(errorMessage(error), true);
           return;
         }
         submit.disabled = true;
         try {
-          const { data, error } = await supabase.rpc("submit_health_log", payload);
+          const { data, error } = await supabase.rpc(live ? "submit_check_in" : "submit_health_log", payload);
           if (error) throw error;
           const bonuses = describeBonuses(data.bonuses);
           drawnKey = null;
@@ -213,7 +248,7 @@ export function mountHealth(container, store, onStatus = () => {}) {
       });
     }
     container.replaceChildren(element("section", { className: "card health-card" }, heading,
-      ...(done ? entries.map((entry) => entry.node) : []), summary, form, correctionSection(recent)));
+      ...(done ? [...entries.map((entry) => entry.node), waterDone] : []), summary, form, correctionSection(recent)));
   }
 
   return store.subscribe(render);
