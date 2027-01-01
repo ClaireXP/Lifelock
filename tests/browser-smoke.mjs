@@ -670,6 +670,17 @@ try {
   await homePanel.getByRole("heading", { name: "This week" }).waitFor();
   await homePanel.getByText("0 of 2 finished").waitFor();
   await homePanel.getByText("Laundry", { exact: true }).waitFor();
+  const homeOrder = await homePanel.locator("h3.group-title, h4.group-title").evaluateAll((nodes) => nodes.map((node) => node.textContent));
+  assert.ok(homeOrder.indexOf("This week") < homeOrder.findIndex((text) => text.startsWith("🥚")), "Today and This week come before the egg");
+  await page.locator('[data-tab="calendar"]').click();
+  const calPanel = page.locator("#calendar-panel");
+  await calPanel.getByRole("button", { name: "Day", exact: true }).click();
+  const calWeek = calPanel.locator('[data-group="week"]');
+  await calWeek.getByText("Laundry").waitFor();
+  const calOrder = await calPanel.locator("h3.group-title").evaluateAll((nodes) => nodes.map((node) => node.textContent));
+  assert.deepEqual(calOrder.filter((text) => ["Tasks", "This week", "Schedule"].includes(text)), ["Tasks", "This week", "Schedule"]);
+  await calPanel.getByRole("button", { name: "Month", exact: true }).click();
+  await page.getByRole("button", { name: "Home", exact: true }).click();
   // Several-times-a-week: +/− counter, including twice in one day.
   await homePanel.getByRole("button", { name: "Add one to Gym" }).click();
   await homePanel.getByRole("group", { name: "Gym: 1 of 2" }).waitFor();

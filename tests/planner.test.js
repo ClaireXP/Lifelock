@@ -60,6 +60,10 @@ test("calendar tasks use live data for today and the settled snapshot for past d
   assert.deepEqual(sunday.find((item) => item.id === "w"), { id: "w", title: "Gym", kind: "x_per_week", done: false,
     voided: false, target: 2, count: 1, live: false, task: data.tasks[2] });
   assert.deepEqual(progressOf(today), { done: 1, total: 1 });
+  // The Day view lists weekly tasks every day from today on; today's copy is checkable.
+  const everyDay = tasksOn(data, "me", "2026-05-04", "2026-05-04", { everyDay: true }).find((item) => item.id === "w");
+  assert.deepEqual([everyDay.count, everyDay.target, everyDay.live], [1, 2, true]);
+  assert.equal(tasksOn(data, "me", "2026-05-03", "2026-05-04", { everyDay: true }).some((item) => item.id === "w"), false);
 });
 
 test("timed calendar tasks carry their time and sort before untimed ones", () => {

@@ -91,7 +91,9 @@ export function layoutTimed(items) {
 }
 
 // My tasks for one day. Past settled days use the saved snapshot so the calendar reflects what counted.
-export function tasksOn({ tasks, assignments, completions, voids, dayResults }, userId, day, today) {
+// Weekly tasks are listed on Sundays (when the week is checked); with { everyDay: true } they are listed
+// on every day from today on, with this week's progress (checkable today).
+export function tasksOn({ tasks, assignments, completions, voids, dayResults }, userId, day, today, { everyDay = false } = {}) {
   const result = dayResults.find((row) => row.user_id === userId && row.local_date === day);
   if (day < today && result?.snapshot?.tasks) {
     return result.snapshot.tasks
@@ -116,11 +118,11 @@ export function tasksOn({ tasks, assignments, completions, voids, dayResults }, 
       return [withTime({ id: task.id, title: task.title, kind: task.kind, done: day === today && doneOn(task, day), voided,
         live: day === today, task }, task)];
     }
-    if (!isSunday(day)) return [];
+    if (!isSunday(day) && !everyDay) return [];
     const count = completions.filter((entry) => entry.task_id === task.id && entry.user_id === userId && entry.completed
       && entry.local_date >= weekStart(day) && entry.local_date <= day).reduce((sum, entry) => sum + (entry.times ?? 1), 0);
     return [{ id: task.id, title: task.title, kind: task.kind, done: count >= task.target, voided, target: task.target,
-      count, live: false, task }];
+      count, live: day === today, task }];
   }).sort(byDoneTime);
 }
 

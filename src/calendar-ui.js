@@ -333,8 +333,12 @@ export function mountCalendar(container, store, calendarSync, { openSettings }) 
     },
     element("span", { className: "tiny" }, fmt(day, { weekday: "narrow" })),
     element("span", { className: "day-num" }, dayRing(day, 32), element("strong", {}, String(Number(day.slice(8))))))));
-    const items = tasksFor(cursor);
+    const allItems = showTasks() && store.data.state
+      ? tasksOn(store.data, store.user.id, cursor, today(), { everyDay: true }) : [];
+    const weekly = allItems.filter((item) => item.kind === "weekly" || item.kind === "x_per_week");
+    const items = allItems.filter((item) => !weekly.includes(item));
     const { done, total } = progressOf(items);
+    const weekProgress = progressOf(weekly);
     const allDay = eventsOn(events(), cursor).filter(isAllDay);
     return element("div", { className: "stack" }, swipeable(strip),
       showTasks() ? element("section", { className: "group" },
@@ -342,6 +346,10 @@ export function mountCalendar(container, store, calendarSync, { openSettings }) 
           element("span", { className: "muted small" }, total ? `${done} of ${total} done` : "")),
         items.length ? element("div", { className: "list-card" }, ...items.map(taskItemRow))
           : element("p", { className: "muted small" }, cursor < today() ? "No tasks recorded." : "No tasks for this day.")) : null,
+      showTasks() && weekly.length ? element("section", { className: "group", "data-group": "week" },
+        element("div", { className: "group-head" }, element("h3", { className: "group-title" }, "This week"),
+          element("span", { className: "muted small" }, `${weekProgress.done} of ${weekProgress.total} finished`)),
+        element("div", { className: "list-card" }, ...weekly.map(taskItemRow))) : null,
       showEvents() ? element("section", { className: "group" },
         element("h3", { className: "group-title" }, "Schedule"),
         allDay.length ? element("div", { className: "list-card" }, ...allDay.map((event) => eventRow(event, cursor))) : null,

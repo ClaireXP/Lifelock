@@ -54,7 +54,7 @@ export function mountHome(container, store, { goTo, openCheckIn }) {
   const goals = goalsHomeCard(store, { openCheckIn, openWater: () => openWaterSheet(store), openSteps: () => openStepsSheet(store) });
   const rivalry = rivalryCard(store);
   const kudos = kudosCard(store);
-  container.replaceChildren(hero, streakBanner, stats, entries, checkInRow, kudos.node, goals.node, egg, today, waiting, partner, rivalry.node);
+  container.replaceChildren(hero, streakBanner, stats, entries, checkInRow, kudos.node, goals.node, today, egg, waiting, partner, rivalry.node);
 
   function announceMilestones(data) {
     const key = `lifelock:milestones-seen:${store.user.id}`;
