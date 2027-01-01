@@ -127,6 +127,45 @@ export function currentCompletion(task, userId, localDate, completions) {
   return rows.find((entry) => entry.local_date === localDate) || null;
 }
 
+// Groups tasks for the Tasks tab. One-time tasks split into overdue, upcoming (by due day) and
+// archived (finished in the last 7 days, by the day they were finished); older finished ones are hidden.
+// A one-time task counts as finished once every owner in view has completed it.
+export function taskSections(tasks, { today, ownersFor, dateFor, completions }) {
+  const sorted = (list) => list.sort(byTime);
+  const byDay = (entries, descending) => [...entries.reduce((map, [day, task]) => {
+    if (!map.has(day)) map.set(day, []);
+    map.get(day).push(task);
+    return map;
+  }, new Map())].sort(([a], [b]) => (descending ? b.localeCompare(a) : a.localeCompare(b)))
+    .map(([day, list]) => ({ day, tasks: sorted(list) }));
+  const archiveFrom = addDaysIso(today, -6);
+  const overdue = [];
+  const upcoming = [];
+  const archived = [];
+  for (const task of tasks.filter((item) => item.kind === "once")) {
+    const owners = ownersFor(task);
+    const rows = owners.map((id) => currentCompletion(task, id, dateFor(id), completions));
+    if (owners.length && rows.every((row) => row?.completed)) {
+      const doneOn = rows.map((row) => row.local_date).sort().at(-1);
+      if (doneOn >= archiveFrom) archived.push([doneOn, task]);
+    } else if (task.due_date < today) overdue.push(task);
+    else upcoming.push([task.due_date, task]);
+  }
+  return {
+    overdue: overdue.sort((a, b) => a.due_date.localeCompare(b.due_date) || byTime(a, b)),
+    daily: sorted(tasks.filter((task) => task.kind === "daily")),
+    weekly: sorted(tasks.filter(isWeeklyKind)),
+    upcoming: byDay(upcoming, false),
+    archived: byDay(archived, true),
+  };
+}
+
+function addDaysIso(day, count) {
+  const value = new Date(`${day}T00:00:00Z`);
+  value.setUTCDate(value.getUTCDate() + count);
+  return value.toISOString().slice(0, 10);
+}
+
 // "done by Dylan" / "done together" when someone other than the assignee (also) did it.
 export function doneByLabel(row, ownerId, nameFor) {
   const doers = row?.completed ? row.done_by || [] : [];

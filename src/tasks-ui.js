@@ -1,4 +1,5 @@
-import { byTime, clockLabel, currentCompletion, doneByLabel, getPendingRequest, localDateIn, taskStatus } from "./task-model.js";
+import { clockLabel, currentCompletion, doneByLabel, getPendingRequest, localDateIn, taskSections, taskStatus } from "./task-model.js";
+import { relativeDays } from "./planner.js";
 import { button, element, errorMessage } from "./ui.js";
 import { reminderControl } from "./reminder-ui.js";
 import { confirmSheet, createSheet } from "./sheet.js";
@@ -8,6 +9,7 @@ import { kudosOpportunities, openKudosSheet } from "./kudos-ui.js";
 import { VOID_PRICE } from "./shop-ui.js";
 
 const KIND_LABELS = { daily: "Daily", weekly: "Weekly", x_per_week: "Several times a week", once: "One-time" };
+const SECTIONS_KEY = "lifelock:task-sections";
 
 export function canEdit(task, userId) {
   return task.visibility === "shared" || task.created_by === userId;
@@ -414,6 +416,8 @@ export function taskRow(store, task, { showMeta = true } = {}) {
 
 export function mountTasks(container, store) {
   let filter = "mine";
+  let sectionOpen = {};
+  try { sectionOpen = JSON.parse(localStorage.getItem(SECTIONS_KEY)) || {}; } catch { /* ignore */ }
   const list = element("div", { className: "task-groups" });
   const filters = element("div", { className: "segmented", role: "tablist" });
   container.replaceChildren(
@@ -444,20 +448,42 @@ export function mountTasks(container, store) {
         button(data.tasks.length ? "Add a task" : "Add your first task", () => openTaskForm(store), "button secondary")));
       return;
     }
-    const groups = [
-      ["Daily", (task) => task.kind === "daily"],
-      ["Weekly", (task) => task.kind === "weekly" || task.kind === "x_per_week"],
-      ["One-time", (task) => task.kind === "once"],
-    ];
-    list.replaceChildren(...groups.map(([label, test]) => {
-      const items = visible.filter(test);
-      if (!items.length) return null;
-      if (label === "One-time") items.sort((a, b) => a.due_date.localeCompare(b.due_date) || byTime(a, b));
-      else items.sort(byTime);
-      return element("section", { className: "group" },
-        element("h3", { className: "group-title" }, label),
-        element("div", { className: "list-card" }, ...items.map((task) => taskRow(store, task))));
-    }).filter(Boolean));
+    const assigneesOf = (task) => data.assignments.filter((entry) => entry.task_id === task.id).map((entry) => entry.user_id);
+    const sections = taskSections(visible, {
+      today: data.state.local_date,
+      ownersFor: (task) => (filter === "all" ? assigneesOf(task) : [owner]),
+      dateFor: (id) => memberDate(store, id),
+      completions: data.completions,
+    });
+    const rows = (items) => element("div", { className: "list-card" }, ...items.map((task) => taskRow(store, task)));
+    const dayTitle = (day) => `${relativeDays(day, data.state.local_date)} · ${new Date(`${day}T12:00:00`)
+      .toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" })}`;
+    const count = (groups) => groups.reduce((sum, group) => sum + group.tasks.length, 0);
+    list.replaceChildren(...[
+      sections.overdue.length ? collapsible("overdue", "⚠️ Overdue", `${sections.overdue.length}`, [rows(sections.overdue)], " overdue") : null,
+      sections.daily.length ? collapsible("daily", "Daily", `${sections.daily.length}`, [rows(sections.daily)]) : null,
+      sections.weekly.length ? collapsible("weekly", "Weekly", `${sections.weekly.length}`, [rows(sections.weekly)]) : null,
+      sections.upcoming.length ? collapsible("once", "One-time", `${count(sections.upcoming)}`,
+        sections.upcoming.map(({ day, tasks }) => collapsible(`once:${day}`, dayTitle(day), `${tasks.length}`, [rows(tasks)], " subgroup"))) : null,
+      sections.archived.length ? collapsible("archived", "✅ Archived", `${count(sections.archived)} done in the last 7 days`,
+        sections.archived.map(({ day, tasks }) => collapsible(`archived:${day}`, `Finished ${dayTitle(day)}`, `${tasks.length}`, [rows(tasks)], " subgroup")),
+        " archived", false) : null,
+    ].filter(Boolean));
+  }
+
+  // Collapsible section; open/closed is remembered on this device.
+  function collapsible(key, title, summaryText, children, extraClass = "", defaultOpen = true) {
+    const details = element("details", { className: `group collapsible${extraClass}`, "data-section": key },
+      element("summary", { className: "group-head" },
+        element("h3", { className: "group-title" }, title),
+        element("span", { className: "muted small" }, summaryText)),
+      ...children);
+    details.open = sectionOpen[key] ?? defaultOpen;
+    details.addEventListener("toggle", () => {
+      sectionOpen[key] = details.open;
+      try { localStorage.setItem(SECTIONS_KEY, JSON.stringify(sectionOpen)); } catch { /* private mode */ }
+    });
+    return details;
   }
   return store.subscribe(render);
 }

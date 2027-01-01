@@ -689,6 +689,40 @@ try {
   await page.evaluate(() => window.dispatchEvent(new Event("lifelock:refresh")));
   await homePanel.getByRole("heading", { name: "This week" }).waitFor({ state: "detached" });
 
+  // Tasks tab: overdue first, one-time tasks day by day, a 7-day archive, all collapsible.
+  const oneTime = (id, title, due_date) => ({ id: `50000000-0000-0000-0000-00000000000${id}`, title, details: "", kind: "once",
+    target: 1, due_date, due_time: null, visibility: "shared", created_by: userId });
+  const extra = [oneTime(1, "Renew passport", daysAgo(3)), oneTime(2, "Book dentist", daysAgo(-1)),
+    oneTime(3, "Mail package", daysAgo(-1)), oneTime(4, "Return library books", daysAgo(2))];
+  tasks.push(...extra);
+  assignments.push(...extra.map((task) => ({ task_id: task.id, user_id: userId })));
+  completions.push({ task_id: extra[3].id, user_id: userId, local_date: daysAgo(1), completed: true, done_by: [userId] });
+  await page.getByRole("button", { name: "Tasks", exact: true }).click();
+  await page.evaluate(() => window.dispatchEvent(new Event("lifelock:refresh")));
+  const overdueSection = tasksPanel.locator('[data-section="overdue"]');
+  await overdueSection.getByText("Renew passport").waitFor();
+  const order = await tasksPanel.locator(".task-groups > details").evaluateAll((nodes) => nodes.map((node) => node.dataset.section));
+  assert.deepEqual([order[0], order.at(-1)], ["overdue", "archived"]);
+  const tomorrowGroup = tasksPanel.locator(`[data-section="once:${daysAgo(-1)}"]`);
+  await tomorrowGroup.getByText(/^Tomorrow · /).waitFor();
+  assert.equal(await tomorrowGroup.locator(".task").count(), 2);
+  const archive = tasksPanel.locator('[data-section="archived"]');
+  await archive.getByText("1 done in the last 7 days").waitFor();
+  assert.equal(await archive.evaluate((node) => node.open), false);
+  await archive.locator("summary").first().click();
+  await archive.getByText("Return library books").waitFor();
+  await shot("tasks-sections");
+  await overdueSection.locator("summary").click();
+  await overdueSection.getByText("Renew passport").waitFor({ state: "hidden" });
+  await page.evaluate(() => window.dispatchEvent(new Event("lifelock:refresh")));
+  await page.waitForTimeout(300);
+  assert.equal(await tasksPanel.locator('[data-section="overdue"]').evaluate((node) => node.open), false, "collapsed state survives a refresh");
+  await tasksPanel.locator('[data-section="overdue"] summary').click();
+  tasks.splice(tasks.indexOf(extra[0]), extra.length);
+  assignments.splice(-extra.length);
+  completions.splice(completions.findIndex((row) => row.task_id === extra[3].id), 1);
+  await page.evaluate(() => window.dispatchEvent(new Event("lifelock:refresh")));
+  await tasksPanel.locator('[data-section="overdue"]').waitFor({ state: "detached" });
   // Kudos: cheer a partner's task finished today, then receive kudos back.
   const partnerTask = { id: "40000000-0000-0000-0000-000000000001", title: "Deep clean kitchen", details: "", kind: "once",
     target: 1, due_date: today, due_time: null, visibility: "shared", created_by: partnerId };
@@ -728,6 +762,10 @@ try {
   await shot("reward-form");
   await sheet.getByRole("button", { name: "🍿 Pick the movie · 75" }).waitFor();
   await closeSheet();
+  const shopOrder = await shopPanel.locator("section .group-title").allTextContents();
+  assert.ok(shopOrder.indexOf("Power-ups") < shopOrder.findIndex((text) => text.startsWith("Rewards")), `power-ups come before rewards: ${shopOrder}`);
+  assert.equal(await shopPanel.locator(".reward-ideas").evaluate((node) => node.open), false, "reward ideas start collapsed");
+  await shopPanel.getByText("💡 Reward ideas", { exact: false }).click();
   await shopPanel.getByRole("button", { name: "Add Pick dinner to the shop for 120 coins" }).click();
   await shopPanel.getByText("Pick dinner", { exact: true }).waitFor();
   assert.equal(await shopPanel.getByRole("button", { name: "Add Pick dinner to the shop for 120 coins" }).count(), 0);

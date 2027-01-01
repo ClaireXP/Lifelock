@@ -188,6 +188,17 @@ dialog.sheet::backdrop { background: rgba(0, 0, 0, .55); }
 
 /* Tasks */
 .task-groups { display: grid; gap: 18px; }
+.collapsible > summary { list-style: none; cursor: pointer; align-items: center; gap: 8px; padding: 2px 0; -webkit-tap-highlight-color: transparent; }
+.collapsible > summary::-webkit-details-marker { display: none; }
+.collapsible > summary .group-title { display: flex; align-items: center; gap: 6px; }
+.collapsible > summary .group-title::before { content: "›"; display: inline-block; font-size: 1.1rem; line-height: 1; transition: transform .15s; }
+.collapsible[open] > summary .group-title::before { transform: rotate(90deg); }
+.collapsible.subgroup { margin-left: 6px; }
+.collapsible.subgroup > summary .group-title { text-transform: none; letter-spacing: 0; font-size: .85rem; }
+.collapsible { display: block; }
+.collapsible > * + * { margin-top: 8px; }
+.collapsible.overdue > summary .group-title { color: var(--bad); }
+.collapsible.archived .task { opacity: .75; }
 .task { display: flex; gap: 12px; align-items: center; padding: 12px 10px 12px 14px; }
 .task-body { flex: 1; min-width: 0; display: grid; gap: 2px; }
 .task-body strong { overflow-wrap: anywhere; font-weight: 600; }

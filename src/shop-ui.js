@@ -100,7 +100,7 @@ export function mountShop(container, store) {
   const waiting = element("section", { className: "group" });
   const history = element("section", { className: "group" });
   container.replaceChildren(element("div", { className: "section-heading" }, element("h2", {}, "Shop")),
-    balance, waiting, rewards, powerUps, history);
+    balance, waiting, powerUps, rewards, history);
 
   async function buyFreeze() {
     if (!await confirmSheet("Buy a streak freeze?", `Spend ${FREEZE_PRICE} coins. A freeze is used automatically the next time you miss a day, so your streak survives.`, `Spend ${FREEZE_PRICE} coins`)) return;
@@ -135,7 +135,7 @@ export function mountShop(container, store) {
           chip.setAttribute("aria-label", `Add ${item.title} to the shop for ${item.price} coins`);
           return chip;
         })))));
-    details.open = ideasOpen ?? !data.rewards.length;
+    details.open = ideasOpen ?? false;
     details.addEventListener("toggle", () => { ideasOpen = details.open; });
     return details;
   }

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { byTime, clockValueToLead, currentCompletion, doneByLabel, leadToClockValue, splitAgenda, taskStatus, weekStart } from "../src/task-model.js";
+import { byTime, clockValueToLead, currentCompletion, doneByLabel, leadToClockValue, splitAgenda, taskSections, taskStatus, weekStart } from "../src/task-model.js";
 
 test("weekly goals stop accepting more at their target; the counter can still take one back", () => {
   const task = { id: "goal", kind: "x_per_week", target: 2 };
@@ -67,4 +67,22 @@ test("doneByLabel names whoever did someone else's task", () => {
   assert.equal(doneByLabel({ completed: true, done_by: ["me"] }, "dylan", nameFor), "done by you");
   assert.equal(doneByLabel({ completed: true, done_by: ["dylan", "me"] }, "me", nameFor), "done together");
   assert.equal(doneByLabel({ completed: false, done_by: ["dylan"] }, "me", nameFor), "");
+});
+test("taskSections splits one-time tasks into overdue, upcoming days and a 7-day archive", () => {
+  const once = (id, due_date, due_time = null) => ({ id, kind: "once", due_date, due_time });
+  const tasks = [once("late", "2026-05-08"), once("today2", "2026-05-10", "18:00"), once("today1", "2026-05-10", "09:00"),
+    once("later", "2026-05-12"), once("doneRecent", "2026-05-20"), once("doneOld", "2026-04-01"),
+    { id: "d", kind: "daily" }, { id: "w", kind: "x_per_week" }, once("half", "2026-05-09")];
+  const completions = [
+    { task_id: "doneRecent", user_id: "a", local_date: "2026-05-09", completed: true },
+    { task_id: "doneOld", user_id: "a", local_date: "2026-05-02", completed: true },
+    { task_id: "half", user_id: "a", local_date: "2026-05-09", completed: true },
+  ];
+  const sections = taskSections(tasks, { today: "2026-05-10", completions, dateFor: () => "2026-05-10",
+    ownersFor: (task) => (task.id === "half" ? ["a", "b"] : ["a"]) });
+  assert.deepEqual(sections.overdue.map((task) => task.id), ["late", "half"]);
+  assert.deepEqual(sections.upcoming.map(({ day, tasks: list }) => [day, list.map((task) => task.id)]),
+    [["2026-05-10", ["today1", "today2"]], ["2026-05-12", ["later"]]]);
+  assert.deepEqual(sections.archived.map(({ day, tasks: list }) => [day, list.map((task) => task.id)]), [["2026-05-09", ["doneRecent"]]]);
+  assert.deepEqual([sections.daily.map((task) => task.id), sections.weekly.map((task) => task.id)], [["d"], ["w"]]);
 });
