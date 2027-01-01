@@ -71,6 +71,7 @@ const petRows = [
 const petCalls = [];
 const petSwitches = [];
 const markCalls = [];
+const adjustCalls = [];
 function petMember(id) {
   const quest = petRows.find((row) => row.user_id === id && row.questing);
   const kind = quest && petSpecies.find((item) => item.id === quest.species_id);
@@ -193,6 +194,17 @@ try {
       list.push({ task_id: body.p_task_id, user_id: body.p_user_id, local_date: body.p_local_date,
         completed: body.p_completed, done_by: doers, marked_by: body.p_user_id === userId ? null : userId });
       data = { completed: body.p_completed, done_by: doers, xp: 5 * doers.length };
+    } else if (name === "adjust_task_count") {
+      const body = request.postDataJSON();
+      adjustCalls.push(body);
+      const list = body.p_user_id === userId ? completions : partnerCompletions;
+      let row = list.find((item) => item.task_id === body.p_task_id && item.user_id === body.p_user_id && item.local_date === body.p_local_date);
+      if (!row) list.push(row = { task_id: body.p_task_id, user_id: body.p_user_id, local_date: body.p_local_date,
+        completed: false, times: 0, done_by: [] });
+      const count = (row.completed ? row.times : 0) + body.p_delta;
+      Object.assign(row, { completed: count > 0, times: Math.max(count, 1), done_by: count > 0 ? [userId] : [] });
+      data = { task_id: body.p_task_id, user_id: body.p_user_id, local_date: body.p_local_date,
+        week_count: count, target: tasks.find((task) => task.id === body.p_task_id).target, xp: body.p_delta > 0 ? 5 : -5 };
     } else if (name === "sync_calendar") {
       const body = request.postDataJSON();
       calendarSources = [...calendarSources.filter((source) => source.calendar_id !== body.p_calendar_id),
@@ -339,6 +351,12 @@ try {
       petCalls.push(["set_favorite_pet", body.p_species]);
       for (const row of petRows) if (row.user_id === userId) row.favorite = row.species_id === body.p_species;
       data = null;
+    } else if (name === "set_pet_name") {
+      const body = request.postDataJSON();
+      petCalls.push(["set_pet_name", body.p_species, body.p_name]);
+      const row = petRows.find((item) => item.user_id === userId && item.species_id === body.p_species);
+      row.nickname = body.p_name.trim() || null;
+      data = row.nickname;
     }
     else if (name === "profiles") data = [profile, partnerProfile];
     else if (name === "ledger") data = ledger;
@@ -550,7 +568,15 @@ try {
   await sheet.getByRole("button", { name: "Chick: 🌟 Legendary" }).waitFor();
   await sheet.getByText("1 of 3 hatched · 1 legendary").waitFor();
   await sheet.getByRole("button", { name: "My pets", exact: true }).click();
-  await sheet.getByRole("button", { name: "Cat: 🥚 Baby" }).waitFor();
+  await sheet.getByRole("button", { name: "Cat: 🥚 Baby" }).click();
+  await sheet.getByLabel("Name for your Cat").fill("Mochi");
+  await sheet.getByRole("button", { name: "Name it" }).click();
+  await page.getByText("🐱 Say hi to Mochi!").waitFor();
+  assert.deepEqual(petCalls.at(-1), ["set_pet_name", "cat", "Mochi"]);
+  await sheet.getByRole("heading", { name: "Mochi the Cat" }).waitFor();
+  await shot("pet-name");
+  await closeSheet();
+  await sheet.getByRole("button", { name: "Mochi the Cat: 🥚 Baby" }).waitFor();
   await closeSheet();
 
   const tasksPanel = page.locator("#tasks-panel");
@@ -587,6 +613,7 @@ try {
   await page.getByText("All done for today. So proud of you!").waitFor();
   await shot("home");
   await page.getByText("🏁 Next streak milestone: 3 days (2 to go) · +15 XP, +10 coins").waitFor();
+  await page.locator("#home-panel .streak-banner.safe").getByText("✓ Today's tasks are done. Your streak is safe!").waitFor();
   dayResults.push({ user_id: userId, local_date: today, outcome: "rewarded", streak: 3,
     snapshot: { tasks: [], milestone: { streak: 3, xp: 15, coins: 10 } } });
   await page.evaluate(() => window.dispatchEvent(new Event("lifelock:refresh")));
@@ -621,8 +648,10 @@ try {
     target: 1, due_date: null, due_time: null, visibility: "shared", created_by: partnerId };
   const weekly = { id: "40000000-0000-0000-0000-000000000010", title: "Laundry", details: "", kind: "weekly",
     target: 1, due_date: null, due_time: null, visibility: "shared", created_by: userId };
-  tasks.push(chore, weekly);
-  assignments.push({ task_id: chore.id, user_id: partnerId }, { task_id: weekly.id, user_id: userId });
+  const gym = { id: "40000000-0000-0000-0000-000000000011", title: "Gym", details: "", kind: "x_per_week",
+    target: 2, due_date: null, due_time: null, visibility: "shared", created_by: userId };
+  tasks.push(chore, weekly, gym);
+  assignments.push({ task_id: chore.id, user_id: partnerId }, { task_id: weekly.id, user_id: userId }, { task_id: gym.id, user_id: userId });
   await page.evaluate(() => window.dispatchEvent(new Event("lifelock:refresh")));
   await tasksPanel.getByRole("button", { name: "Partner", exact: true }).click();
   await tasksPanel.getByLabel("Complete Take out trash for Partner").click();
@@ -639,11 +668,23 @@ try {
   await page.getByRole("button", { name: "Home", exact: true }).click();
   const homePanel = page.locator("#home-panel");
   await homePanel.getByRole("heading", { name: "This week" }).waitFor();
-  await homePanel.getByText("0 of 1 finished").waitFor();
+  await homePanel.getByText("0 of 2 finished").waitFor();
   await homePanel.getByText("Laundry", { exact: true }).waitFor();
+  // Several-times-a-week: +/− counter, including twice in one day.
+  await homePanel.getByRole("button", { name: "Add one to Gym" }).click();
+  await homePanel.getByRole("group", { name: "Gym: 1 of 2" }).waitFor();
+  await homePanel.getByRole("button", { name: "Add one to Gym" }).click();
+  await homePanel.getByRole("group", { name: "Gym: 2 of 2" }).waitFor();
+  await homePanel.getByText("1 of 2 finished").waitFor();
+  assert.equal(await homePanel.getByRole("button", { name: "Add one to Gym" }).isDisabled(), true);
   await shot("home-this-week");
-  tasks.splice(tasks.indexOf(chore), 2);
-  assignments.splice(-2);
+  await homePanel.getByRole("button", { name: "Take one back from Gym" }).click();
+  await homePanel.getByRole("group", { name: "Gym: 1 of 2" }).waitFor();
+  assert.deepEqual(adjustCalls.map((call) => call.p_delta), [1, 1, -1]);
+  assert.equal(adjustCalls[0].p_user_id, userId);
+  tasks.splice(tasks.indexOf(chore), 3);
+  assignments.splice(-3);
+  completions.splice(0, completions.length, ...completions.filter((row) => row.task_id !== gym.id));
   partnerCompletions.splice(0);
   await page.evaluate(() => window.dispatchEvent(new Event("lifelock:refresh")));
   await homePanel.getByRole("heading", { name: "This week" }).waitFor({ state: "detached" });
@@ -661,7 +702,7 @@ try {
   await kudosSection.getByText("Deep clean kitchen", { exact: true }).waitFor();
   assert.equal(await kudosSection.getByRole("button", { name: /Give kudos/ }).count(), 1, "only today and yesterday");
   await kudosSection.getByRole("button", { name: "Give kudos for Deep clean kitchen" }).click();
-  await sheet.getByRole("radio", { name: /Big effort/ }).click();
+  await sheet.getByRole("radio", { name: /Above and beyond/ }).click();
   await sheet.getByLabel("Note (optional)").fill("Sparkling! Thank you 💛");
   await shot("kudos");
   await sheet.getByRole("button", { name: "Send kudos" }).click();
@@ -806,10 +847,13 @@ try {
   await sheet.getByRole("button", { name: "Rose accent" }).click();
   assert.equal(await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--accent").trim()), "#ff6b9a");
   assert.equal(await page.evaluate(() => localStorage.getItem("lifelock:accent")), "#ff6b9a");
-  await sheet.getByText("Reminder timing").click();
+  await sheet.getByText("Notification types & times").click();
   await sheet.getByLabel("Enable reminders for my account").check();
   await sheet.getByLabel("Reminder time for tasks without a time").fill("22:00");
   await sheet.getByLabel("Tasks with a time: minutes before").fill("45");
+  await sheet.getByRole("switch", { name: "Calendar events reminders" }).uncheck();
+  assert.equal(await sheet.getByLabel("Calendar events: minutes before").isDisabled(), true);
+  await shot("settings-notifications");
   const preferenceResponse = page.waitForResponse((response) =>
     response.url().includes("/push_preferences") && response.request().method() === "POST");
   await sheet.getByRole("button", { name: "Save reminder settings" }).click();
@@ -817,6 +861,7 @@ try {
   assert.equal(notificationPreferences.enabled, true);
   assert.equal(notificationPreferences.task_lead_minutes, 120);
   assert.equal(notificationPreferences.timed_task_lead_minutes, 45);
+  assert.deepEqual([notificationPreferences.task_enabled, notificationPreferences.timed_task_enabled, notificationPreferences.calendar_enabled], [true, true, false]);
   await sheet.getByLabel("Weight (lb)").fill("150");
   await sheet.getByLabel("Feet").fill("5");
   await sheet.getByLabel("Inches").fill("6");

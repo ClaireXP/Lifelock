@@ -100,6 +100,11 @@ export function petAvatar(species, stage, { size = "md", locked = false } = {}) 
   stage === 3 ? element("span", { className: "pet-crown", "aria-hidden": "true" }, "👑") : null);
 }
 
+// "Mochi the Cat" when it has a name, otherwise just "Cat".
+export function petLabel(species, row) {
+  return row?.nickname ? `${row.nickname} the ${species.name}` : species.name;
+}
+
 // Helpers over store.data.pets.
 export function petState(store, userId = store.user.id) {
   const { species, owned, members, switches = [] } = store.data.pets;
@@ -166,6 +171,7 @@ function tierBlock(kind, index, tier, { reached, current, showValues, species })
 export function openSpecies(store, speciesId, { userId = store.user.id } = {}) {
   const sheet = createSheet("Pet");
   let busy = false;
+  let draftName = null;
   function render() {
     const state = petState(store, userId);
     const species = state.speciesById(speciesId);
@@ -178,7 +184,7 @@ export function openSpecies(store, speciesId, { userId = store.user.id } = {}) {
     const saved = !questing ? state.member.saved?.[speciesId] : null;
     const progress = questing ? state.quest.tiers : saved;
     const rarity = rarityOf(species.rarity);
-    sheet.heading.textContent = species.name;
+    sheet.heading.textContent = petLabel(species, row);
     const tiers = species.tiers.map((list, index) => tierBlock(species, index,
       progress ? progress[index] : { criteria: list },
       { reached: stage > index, current: Boolean(progress) && stage === index, showValues: Boolean(progress), species: state.species }));
@@ -196,9 +202,25 @@ export function openSpecies(store, speciesId, { userId = store.user.id } = {}) {
     if (mineView && stage >= 1 && !row.favorite) {
       actions.push(button("★ Make favorite companion", async () => {
         busy = true;
-        await store.mutate("set_favorite_pet", { p_species: species.id }, `${species.emoji} ${species.name} is your companion now.`);
+        await store.mutate("set_favorite_pet", { p_species: species.id }, `${species.emoji} ${petLabel(species, row)} is your companion now.`);
         busy = false;
       }, "button secondary"));
+    }
+    let nameForm = null;
+    if (mineView && row) {
+      const nameInput = element("input", { type: "text", maxlength: 24, placeholder: `Name your ${species.name}`,
+        "aria-label": `Name for your ${species.name}`, value: draftName ?? (row.nickname || "") });
+      nameInput.addEventListener("input", () => { draftName = nameInput.value; });
+      const save = button(row.nickname ? "Rename" : "Name it", async () => {
+        save.disabled = true;
+        const clean = nameInput.value.trim();
+        const result = await store.mutate("set_pet_name", { p_species: species.id, p_name: clean },
+          clean ? `${species.emoji} Say hi to ${clean}!` : `${species.emoji} Name cleared.`);
+        if (result === null) save.disabled = false;
+        else { draftName = null; render(); }
+      }, "button secondary small-button");
+      nameInput.addEventListener("keydown", (event) => { if (event.key === "Enter") { event.preventDefault(); save.click(); } });
+      nameForm = element("div", { className: "inline-pair pet-name-form" }, nameInput, save);
     }
     sheet.body.replaceChildren(...[
       element("div", { className: "species-hero" },
@@ -209,6 +231,7 @@ export function openSpecies(store, speciesId, { userId = store.user.id } = {}) {
           element("p", { className: "muted small" }, species.blurb),
           element("p", { className: "small" }, stage > 0 ? `${STAGE_ICONS[stage]} ${mineView ? "You" : store.nameFor(userId)} raised it to ${STAGES[stage]}${row?.favorite ? " · ★ favorite" : ""}`
             : questing ? "🥚 Incubating now" : ""))),
+      nameForm,
       questing ? element("p", { className: "muted small" },
         `Quest started ${state.quest.started_on}.${timedAhead(species, stage).length ? " ⏱ Timed goals count this egg's own weeks and months from that day." : ""}`)
         : saved && stage < 3 ? element("p", { className: "muted small" }, "⏸ Paused. Counted progress is saved; timed goals start over when you pick it again.") : null,
@@ -258,11 +281,12 @@ function speciesTile(store, species, state, userId) {
     : stage > 0 ? `${STAGE_ICONS[stage]} ${STAGES[stage]}` : row ? "⏸ Paused egg" : unlocked ? "Available" : "🔒 Locked";
   const timed = speciesTags(species).some((tag) => tag.id === "timed");
   return element("button", { type: "button", className: `species-tile${unlocked || stage ? "" : " locked"}${questing ? " questing" : ""}${timed ? " timed" : ""}`,
-    "data-species": species.id, "aria-label": `${species.name}: ${status}`,
+    "data-species": species.id, "aria-label": `${petLabel(species, row)}: ${status}`,
     style: `--rarity:${rarityOf(species.rarity).color}`, onClick: () => openSpecies(store, species.id, { userId }) },
   timed ? element("span", { className: "timed-badge", "aria-hidden": "true" }, "⏱ Timed") : null,
   petAvatar(species, questing && stage === 0 ? 0 : Math.max(stage, 1), { size: "md", locked: !unlocked && !stage }),
-  element("strong", { className: "small" }, species.name),
+  element("strong", { className: "small" }, row?.nickname || species.name),
+  row?.nickname ? element("span", { className: "muted tiny" }, species.name) : null,
   element("span", { className: "muted tiny" }, status),
   element("span", { className: "tag-icons", "aria-hidden": "true",
     title: speciesTags(species).filter((tag) => tag.id !== "timed").map((tag) => tag.label).join(", ") },
@@ -281,6 +305,7 @@ export function questCard(store, { userId = store.user.id, compact = false } = {
       element("span", { className: "chevron", "aria-hidden": "true" }, "›"));
   }
   const { species, stage } = state.quest;
+  const label = petLabel(species, state.pet(species.id));
   const next = nextTier(state.quest);
   const fraction = tierFraction(next.tier);
   const pending = next.tier.criteria.filter((criterion) => Number(criterion.value ?? 0) < criterion.n);
@@ -288,9 +313,9 @@ export function questCard(store, { userId = store.user.id, compact = false } = {
     onClick: () => openSpecies(store, species.id, { userId }) },
   petAvatar(species, stage, { size: compact ? "sm" : "md" }),
   element("span", { className: "grow quest-text" },
-    element("strong", {}, `${species.name} ${stage ? `· ${STAGES[stage]}` : "egg"} → ${STAGES[next.stage]}`,
+    element("strong", {}, `${label} ${stage ? `· ${STAGES[stage]}` : "egg"} → ${STAGES[next.stage]}`,
       timedAhead(species, stage).length ? timedChip() : null),
-    bar(fraction, `${species.name} progress to ${STAGES[next.stage]}`),
+    bar(fraction, `${label} progress to ${STAGES[next.stage]}`),
     compact ? null : element("span", { className: "muted tiny" }, pending.length
       ? pending.slice(0, 2).map((criterion) => `${describeCriterion(criterion, state.species, { quest: true })} (${criterionValue(criterion)})`).join(" · ")
       : "Ready! Refreshing…"),

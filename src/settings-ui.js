@@ -17,6 +17,24 @@ export function mountSettings(container, store, calendarSync) {
   const timedLead = element("input", { type: "number", min: 0, max: 10080, step: 1, value: 30 });
   const calendarLead = element("input", { type: "number", min: 0, max: 10080, step: 1, value: 15 });
   const notificationStatus = element("p", { className: "muted small", role: "status" }, "Loading notification settings…");
+  // One switch per reminder type; each type keeps its own timing.
+  const TYPES = [
+    { key: "task_enabled", label: "Tasks without a time", field: "Remind me at", input: taskAt, hint: taskAtHint },
+    { key: "timed_task_enabled", label: "Tasks with a time", field: "Minutes before", input: timedLead },
+    { key: "calendar_enabled", label: "Calendar events", field: "Minutes before", input: calendarLead },
+  ];
+  const typeToggles = new Map(TYPES.map((type) => {
+    const toggle = element("input", { type: "checkbox", className: "switch", role: "switch", "aria-label": `${type.label} reminders` });
+    toggle.checked = true;
+    toggle.addEventListener("change", () => { type.input.disabled = !toggle.checked; });
+    if (!type.input.hasAttribute("aria-label")) type.input.setAttribute("aria-label", `${type.label}: minutes before`);
+    return [type.key, toggle];
+  }));
+  const typeRows = TYPES.map((type) => element("div", { className: "notify-type" },
+    element("label", { className: "notify-type-head" }, element("strong", {}, type.label), typeToggles.get(type.key)),
+    element("label", { className: "muted small" }, type.field, type.input),
+    type.hint || null));
+  const missingTypeColumn = (error) => /(task|timed_task|calendar)_enabled/.test(error?.message || "");
 
   function showTaskAt() {
     const lead = preferences.task_lead_minutes;
@@ -35,7 +53,16 @@ export function mountSettings(container, store, calendarSync) {
     }
     const next = { user_id: user.id, enabled, task_lead_minutes: taskMinutes, timed_task_lead_minutes: timedMinutes,
       calendar_lead_minutes: calendarMinutes };
-    const { error } = await supabase.from("push_preferences").upsert(next);
+    for (const type of TYPES) next[type.key] = typeToggles.get(type.key).checked;
+    let { error } = await supabase.from("push_preferences").upsert(next);
+    // Databases without the per-type columns (push schema not rerun yet) still save times when every type is on.
+    if (error && missingTypeColumn(error)) {
+      if (TYPES.some((type) => !next[type.key])) {
+        throw new Error("Turning off one type needs the notification database update: rerun supabase/push/schema.sql in Supabase.");
+      }
+      for (const type of TYPES) delete next[type.key];
+      ({ error } = await supabase.from("push_preferences").upsert(next));
+    }
     if (error) throw error;
     preferences = next;
     showTaskAt();
@@ -97,13 +124,11 @@ export function mountSettings(container, store, calendarSync) {
           notify(await sendTestNotification(supabase));
         } catch (error) { notify(errorMessage(error), true); }
       }, "button secondary")),
-    element("details", { className: "more" }, element("summary", {}, "Reminder timing"),
+    element("details", { className: "more" }, element("summary", {}, "Notification types & times"),
       element("div", { className: "stack" },
         element("label", { className: "checkbox-label" }, notificationEnabled, "Enable reminders for my account"),
-        element("label", {}, "Tasks without a time: remind me at", taskAt, taskAtHint),
-        element("label", {}, "Tasks with a time: minutes before", timedLead),
-        element("label", {}, "Calendar events: minutes before", calendarLead),
-        element("p", { className: "muted small" }, "You can override these on any task or event with its Reminder button."),
+        ...typeRows,
+        element("p", { className: "muted small" }, "A type that's off sends nothing, even for items with their own Reminder setting. Otherwise, any task or event's Reminder button can change its time or turn it off."),
         button("Save reminder settings", async () => {
           try { await savePreferences(); notify("Reminder settings saved."); }
           catch (error) { notify(errorMessage(error), true); }
@@ -156,6 +181,10 @@ export function mountSettings(container, store, calendarSync) {
     preferences = data || preferences;
     notificationEnabled.checked = preferences.enabled;
     timedLead.value = String(preferences.timed_task_lead_minutes ?? 30);
+    for (const type of TYPES) {
+      typeToggles.get(type.key).checked = preferences[type.key] ?? true;
+      type.input.disabled = !typeToggles.get(type.key).checked;
+    }
     showTaskAt();
     calendarLead.value = String(preferences.calendar_lead_minutes);
     notificationStatus.textContent = preferences.enabled ? "Reminders are enabled for your account." : "Reminders are disabled for your account.";

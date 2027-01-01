@@ -18,6 +18,11 @@ export function completionToggle(store, task, status) {
   const mine = data.assignments.some((entry) => entry.task_id === task.id && entry.user_id === user.id);
   if (mine && !status.voided && isWaterTask(store, task)) return waterToggle(store, task);
   if (mine && !status.voided && isStepsTask(store, task)) return stepsToggle(store, task);
+  if (task.kind === "x_per_week") {
+    const owners = data.assignments.filter((entry) => entry.task_id === task.id).map((entry) => entry.user_id);
+    const owner = mine ? user.id : owners.length === 1 ? owners[0] : null;
+    return countStepper(store, task, owner, owner && !mine ? partnerStatus(store, task, owner) : status);
+  }
   if (!mine) return partnerToggle(store, task);
   const check = element("input", { type: "checkbox", className: "check", "aria-label": `Complete ${task.title}` });
   check.checked = status.completed;
@@ -32,6 +37,39 @@ export function completionToggle(store, task, status) {
     store.notify(checked ? `Nice! “${task.title}” done.${result.xp ? ` +${result.xp} XP` : ""}` : "Task unchecked.");
   });
   return check;
+}
+
+export async function adjustCount(store, task, owner, delta) {
+  const name = owner === store.user.id ? "" : ` for ${store.nameFor(owner)}`;
+  const result = await store.mutate("adjust_task_count", { p_task_id: task.id, p_user_id: owner, p_delta: delta,
+    p_local_date: memberDate(store, owner) }, null);
+  if (!result) return false;
+  const progress = `${result.week_count}/${result.target} this week`;
+  store.notify(delta > 0
+    ? `${result.week_count >= result.target ? "Goal met! " : ""}“${task.title}” ${progress}${name}. +${result.xp ?? 5} XP`
+    : `Took one back: “${task.title}” ${progress}${name}.`);
+  return true;
+}
+
+// Several-times-a-week tasks: − count/target + so each time can be added or taken back, even twice in a day.
+function countStepper(store, task, owner, status) {
+  const label = owner === store.user.id ? task.title : `${task.title} for ${owner ? store.nameFor(owner) : "them"}`;
+  const disabled = !owner || status.voided;
+  const minus = element("button", { type: "button", className: "step-button", "aria-label": `Take one back from ${label}` }, "−");
+  const plus = element("button", { type: "button", className: "step-button", "aria-label": `Add one to ${label}` }, "+");
+  minus.disabled = disabled || !status.count;
+  plus.disabled = disabled || !status.canComplete;
+  const run = async (delta) => {
+    minus.disabled = plus.disabled = true;
+    if (!await adjustCount(store, task, owner, delta)) {
+      minus.disabled = disabled || !status.count;
+      plus.disabled = disabled || !status.canComplete;
+    }
+  };
+  minus.addEventListener("click", () => run(-1));
+  plus.addEventListener("click", () => run(1));
+  return element("div", { className: `counter${status.completed ? " done" : ""}`, role: "group", "aria-label": `${label}: ${status.count ?? 0} of ${task.target}` },
+    minus, element("span", {}, `${status.count ?? 0}/${task.target}`), plus);
 }
 
 function isLoggedTask(store, task) {
@@ -268,9 +306,23 @@ export function openTaskActions(store, task) {
   const voidRelevant = task.kind === "daily" || (task.kind === "once" && task.due_date === data.state.local_date)
     || ((task.kind === "weekly" || task.kind === "x_per_week") && sunday && status.canComplete);
   const actions = element("div", { className: "action-list" });
-  const canToggle = mine && !status.voided && !isWaterTask(store, task) && !isStepsTask(store, task)
+  const counted = task.kind === "x_per_week";
+  const canToggle = !counted && mine && !status.voided && !isWaterTask(store, task) && !isStepsTask(store, task)
     && (status.canComplete || status.completed);
   const hasPartner = data.profiles.some((profile) => profile.id !== user.id);
+  if (counted) {
+    for (const who of assigned.filter((id) => id === user.id || !mine)) {
+      const theirs = who === user.id ? status : partnerStatus(store, task, who);
+      if (theirs.voided) continue;
+      const whose = who === user.id ? "" : ` for ${store.nameFor(who)}`;
+      if (theirs.canComplete) actions.append(button(`➕  Add one${whose} (${theirs.count}/${task.target})`, async () => {
+        if (await adjustCount(store, task, who, 1)) sheet.close();
+      }, "action-row"));
+      if (theirs.count) actions.append(button(`➖  Take one back${whose}`, async () => {
+        if (await adjustCount(store, task, who, -1)) sheet.close();
+      }, "action-row"));
+    }
+  }
   if (canToggle) {
     actions.append(status.completed
       ? button(hasPartner ? "↩️  Mark your part not done" : "↩️  Mark not done", async () => {
@@ -290,7 +342,7 @@ export function openTaskActions(store, task) {
   for (const other of assigned.filter((id) => id !== user.id)) {
     const theirs = partnerStatus(store, task, other);
     const name = store.nameFor(other);
-    if (theirs.voided || isLoggedTask(store, task)) continue;
+    if (counted || theirs.voided || isLoggedTask(store, task)) continue;
     if (theirs.completed) {
       actions.append(button(`↩️  Uncheck ${possessive(name)} ${mine ? "part" : "task"}`, async () => {
         sheet.close();

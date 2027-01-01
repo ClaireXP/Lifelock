@@ -4,8 +4,8 @@ import { button, element } from "./ui.js";
 
 export const KUDOS_SIZES = [
   { id: "meaningful", emoji: "💛", label: "Meaningful", xp: 3 },
-  { id: "medium", emoji: "👏", label: "Medium effort", xp: 10 },
-  { id: "big", emoji: "🏆", label: "Big effort", xp: 25 },
+  { id: "medium", emoji: "👏", label: "Put in the extra effort", xp: 10 },
+  { id: "big", emoji: "🏆", label: "Above and beyond", xp: 25 },
 ];
 const NOTE_LIMIT = 280;
 

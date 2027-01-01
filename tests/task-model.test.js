@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { byTime, clockValueToLead, currentCompletion, doneByLabel, leadToClockValue, splitAgenda, taskStatus, weekStart } from "../src/task-model.js";
 
-test("weekly goals stop accepting new days at their target while allowing undo", () => {
+test("weekly goals stop accepting more at their target; the counter can still take one back", () => {
   const task = { id: "goal", kind: "x_per_week", target: 2 };
   const completions = [
     { task_id: "goal", user_id: "u", local_date: "2027-01-04", completed: true },
@@ -10,7 +10,20 @@ test("weekly goals stop accepting new days at their target while allowing undo",
   ];
   assert.equal(weekStart("2027-01-10"), "2027-01-04");
   assert.equal(taskStatus(task, "u", "2027-01-07", completions, []).canComplete, false);
-  assert.equal(taskStatus(task, "u", "2027-01-06", completions, []).canComplete, true);
+  assert.equal(taskStatus(task, "u", "2027-01-05", completions, []).canComplete, true);
+  assert.equal(taskStatus(task, "u", "2027-01-06", completions, []).count, 2);
+});
+
+test("several-times-a-week tasks count every time done, even twice in a day", () => {
+  const task = { id: "gym", kind: "x_per_week", target: 3 };
+  const completions = [
+    { task_id: "gym", user_id: "u", local_date: "2027-01-04", completed: true, times: 2 },
+    { task_id: "gym", user_id: "u", local_date: "2027-01-05", completed: false, times: 1 },
+  ];
+  const status = taskStatus(task, "u", "2027-01-05", completions, []);
+  assert.deepEqual([status.count, status.completed, status.canComplete], [2, false, true]);
+  completions[1].completed = true;
+  assert.deepEqual([taskStatus(task, "u", "2027-01-05", completions, []).count, taskStatus(task, "u", "2027-01-05", completions, []).completed], [3, true]);
 });
 
 test("latest one-time completion can clear an overdue task without altering its due date", () => {

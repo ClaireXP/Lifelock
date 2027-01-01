@@ -270,6 +270,12 @@ test("tasks with a time use the timed-task default lead; others use the end-of-d
     await db.exec(`delete from push_private.deliveries;
       update public.push_preferences set task_lead_minutes = 10080, timed_task_lead_minutes = 0;`);
     assert.deepEqual(await claimedSources(), [`task:${plain}`]);
+    await db.exec(`delete from push_private.deliveries;
+      update public.push_preferences set task_lead_minutes = 10080, timed_task_lead_minutes = 10080, task_enabled = false;`);
+    assert.deepEqual(await claimedSources(), [`task:${timed}`], "turning off untimed-task reminders keeps timed ones");
+    await db.exec(`delete from push_private.deliveries;
+      update public.push_preferences set timed_task_enabled = false;`);
+    assert.deepEqual(await claimedSources(), [], "both task types can be switched off");
   } finally {
     await db.close();
   }

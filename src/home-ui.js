@@ -2,8 +2,8 @@ import { creatureForm, creatureMood, levelProgress } from "./creature.js";
 import { goalsHomeCard } from "./goals-ui.js";
 import { kudosCard } from "./kudos-ui.js";
 import { addDays } from "./health.js";
-import { nextMilestone, unseenMilestones } from "./milestones.js";
-import { openCompendium, petAvatar, petState, questCard, STAGES } from "./pets-ui.js";
+import { nextMilestone, STREAK_MILESTONES, unseenMilestones } from "./milestones.js";
+import { openCompendium, petAvatar, petLabel, petState, questCard, STAGES } from "./pets-ui.js";
 import { rivalryCard } from "./rivalry-ui.js";
 import { splitAgenda, todayAgenda } from "./task-model.js";
 import { button, element } from "./ui.js";
@@ -34,6 +34,7 @@ export function xpToday(data, userId) {
 export function mountHome(container, store, { goTo, openCheckIn }) {
   let checkIn = null;
   const hero = element("section", { className: "hero" });
+  const streakBanner = element("button", { type: "button", className: "streak-banner", onClick: () => goTo("stats") });
   const stats = element("div", { className: "stat-row" });
   const milestone = element("p", { className: "muted tiny milestone-line" });
   const checkInRow = element("div");
@@ -53,7 +54,7 @@ export function mountHome(container, store, { goTo, openCheckIn }) {
   const goals = goalsHomeCard(store, { openCheckIn, openWater: () => openWaterSheet(store), openSteps: () => openStepsSheet(store) });
   const rivalry = rivalryCard(store);
   const kudos = kudosCard(store);
-  container.replaceChildren(hero, stats, milestone, entries, checkInRow, kudos.node, goals.node, egg, today, waiting, partner, rivalry.node);
+  container.replaceChildren(hero, streakBanner, stats, entries, checkInRow, kudos.node, goals.node, egg, today, waiting, partner, rivalry.node);
 
   function announceMilestones(data) {
     const key = `lifelock:milestones-seen:${store.user.id}`;
@@ -101,25 +102,41 @@ export function mountHome(container, store, { goTo, openCheckIn }) {
     hero.replaceChildren(
       element("div", { className: "creature-stage" },
         companion
-          ? element("button", { type: "button", className: "creature companion", "aria-label": `${companion.species.name}, your companion, feeling ${mood.key}`,
+          ? element("button", { type: "button", className: "creature companion", "aria-label": `${petLabel(companion.species, companion.row)}, your companion, feeling ${mood.key}`,
             onClick: () => openCompendium(store, { tab: "mine" }) }, petAvatar(companion.species, companion.row.stage, { size: "hero" }))
           : element("div", { className: "creature", role: "img", "aria-label": `${form.name}, feeling ${mood.key}` }, form.emoji),
         element("span", { className: "mood-face", "aria-hidden": "true" }, mood.face)),
       element("div", { className: "hero-info" },
         element("p", { className: "speech" }, mood.message),
         element("p", { className: "level-line" }, element("strong", {}, `Level ${progress.level}`),
-          ` · ${companion ? `${companion.species.name}${companion.row.stage === 3 ? " 👑" : ` (${STAGES[companion.row.stage]})`}` : form.name}`),
+          ` · ${companion ? `${petLabel(companion.species, companion.row)}${companion.row.stage === 3 ? " 👑" : ` (${STAGES[companion.row.stage]})`}` : form.name}`),
         progressBar(progress.fraction, "Progress to next level"),
         element("p", { className: "muted tiny" },
           `${progress.current.toLocaleString()} / ${progress.needed.toLocaleString()} XP · ${progress.toNext.toLocaleString()} to level ${progress.level + 1}`)));
     stats.replaceChildren(
-      stat("🔥", String(state.streak), "day streak", () => goTo("stats")),
       stat("🪙", Number(state.coins).toLocaleString(), "coins", () => goTo("shop")),
       stat("⭐", xpToday(data, user.id).toLocaleString(), "XP today", () => goTo("stats")),
       stat("❄️", String(state.freezes), state.freezes === 1 ? "freeze" : "freezes", () => goTo("shop")));
-    const next = nextMilestone(Number(state.streak));
-    const togo = next.streak - Number(state.streak);
+    const streak = Number(state.streak);
+    const next = nextMilestone(streak);
+    const togo = next.streak - streak;
+    const previous = [...STREAK_MILESTONES].reverse().find((item) => item.streak <= streak)?.streak ?? 0;
     milestone.textContent = `🏁 Next streak milestone: ${next.streak} days (${togo} to go) · +${next.xp} XP, +${next.coins} coins`;
+    const left = required.filter((item) => !item.done).length;
+    const safe = !left;
+    const todayLine = !required.length ? "Nothing required today, so your streak is safe."
+      : safe ? "✓ Today's tasks are done. Your streak is safe!"
+        : `${left} task${left === 1 ? "" : "s"} left today to ${streak ? "keep it going" : "start one"}${state.freezes ? ` · ❄️ ${state.freezes} freeze${state.freezes === 1 ? "" : "s"} as backup` : ""}`;
+    streakBanner.className = `streak-banner${safe ? " safe" : ""}${streak ? "" : " cold"}`;
+    streakBanner.setAttribute("aria-label", `${streak} day streak. ${todayLine} ${milestone.textContent}`);
+    streakBanner.replaceChildren(
+      element("span", { className: "streak-flame", "aria-hidden": "true" }, streak ? "🔥" : "🧊"),
+      element("span", { className: "streak-count" }, element("strong", {}, String(streak)),
+        element("span", { className: "tiny" }, "day streak")),
+      element("span", { className: "streak-info" },
+        element("span", { className: `small streak-today${safe ? " good" : ""}` }, todayLine),
+        progressBar((streak - previous) / (next.streak - previous), "Progress to next streak milestone"),
+        milestone));
     announceMilestones(data);
 
     egg.hidden = !pets;
@@ -180,7 +197,7 @@ export function mountHome(container, store, { goTo, openCheckIn }) {
           element("div", { className: "grow" },
             element("strong", {}, store.nameFor(profile.id)),
             element("p", { className: "muted small" },
-              `Lv ${levelProgress(Number(profile.xp)).level} ${theirPet ? theirPet.species.name : theirForm.name} · 🔥 ${profile.streak} · ⭐ ${Number(profile.xp).toLocaleString()} XP`),
+              `Lv ${levelProgress(Number(profile.xp)).level} ${theirPet ? petLabel(theirPet.species, theirPet.row) : theirForm.name} · 🔥 ${profile.streak} · ⭐ ${Number(profile.xp).toLocaleString()} XP`),
             theirs.length ? progressBar(theirs.filter((item) => item.done).length / theirs.length, "Partner progress today") : null),
           element("span", { className: "muted small" }, theirs.length
             ? `${theirs.filter((item) => item.done).length}/${theirs.length}` : "free day"));

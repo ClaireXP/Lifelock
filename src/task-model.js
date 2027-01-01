@@ -65,7 +65,13 @@ export function taskStatus(task, userId, localDate, completions, voids) {
       label: task.due_time ? `Daily at ${clockLabel(task.due_time)}` : "Daily", canComplete: true };
   }
   const count = relevant.filter((entry) => entry.completed
-    && entry.local_date >= weekStart(localDate) && entry.local_date <= localDate).length;
+    && entry.local_date >= weekStart(localDate) && entry.local_date <= localDate)
+    .reduce((sum, entry) => sum + (entry.times ?? 1), 0);
+  if (task.kind === "x_per_week") {
+    // Several times a week: a +/− counter; it's "done" once the week's target is reached.
+    return { completed: count >= task.target, voided, count, target: task.target,
+      label: `${count}/${task.target} this week · due Sunday`, canComplete: count < task.target };
+  }
   return {
     completed: Boolean(today?.completed), voided,
     label: `${count}/${task.target} this week · due Sunday`,

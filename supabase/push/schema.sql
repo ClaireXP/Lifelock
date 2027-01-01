@@ -13,6 +13,10 @@ create table if not exists public.push_preferences (
 -- task_lead_minutes applies to tasks due at the end of their day; this one to tasks with a time.
 alter table public.push_preferences add column if not exists timed_task_lead_minutes integer not null default 30
   check (timed_task_lead_minutes between 0 and 10080);
+-- Per-type switches: tasks without a time, tasks with a time, calendar events.
+alter table public.push_preferences add column if not exists task_enabled boolean not null default true;
+alter table public.push_preferences add column if not exists timed_task_enabled boolean not null default true;
+alter table public.push_preferences add column if not exists calendar_enabled boolean not null default true;
 
 create table if not exists public.push_items (
   item_key text primary key check (length(item_key) between 1 and 200),
@@ -220,7 +224,8 @@ create or replace function push_private.source_eligible(
               order by c.local_date desc limit 1
             ), false)) or
             (t.kind in ('weekly', 'x_per_week') and extract(isodow from p_day) = 7 and
-              (select count(*) from public.completions c
+              -- Each completion counts its "times" (older databases without the column count 1).
+              (select coalesce(sum(coalesce((to_jsonb(c) ->> 'times')::integer, 1)), 0) from public.completions c
                 where c.task_id = t.id and c.user_id = p_user and c.completed
                   and c.local_date between p_day - 6 and p_day) < t.target)
           )
@@ -409,6 +414,7 @@ begin
       and push_private.source_eligible(pr.source_key, pr.user_id, pr.local_date, i.occurs_at, i.title)))
     and i.occurs_at - make_interval(mins => coalesce(s.lead_minutes, ss.lead_minutes,
       case when i.kind = 'calendar' then p.calendar_lead_minutes when tk.due_time is not null then p.timed_task_lead_minutes else p.task_lead_minutes end)) <= now()
+    and case when i.kind = 'calendar' then p.calendar_enabled when tk.due_time is not null then p.timed_task_enabled else p.task_enabled end
     and i.occurs_at >= now() - interval '24 hours'
   order by i.item_key, d.id
   on conflict (item_key, revision, device_id) do nothing;
@@ -451,6 +457,7 @@ language sql security definer set search_path = '' as $$
     and i.occurs_at >= now() - interval '24 hours'
     and i.occurs_at - make_interval(mins => coalesce(s.lead_minutes, ss.lead_minutes,
       case when i.kind = 'calendar' then p.calendar_lead_minutes when tk.due_time is not null then p.timed_task_lead_minutes else p.task_lead_minutes end)) <= now()
+    and case when i.kind = 'calendar' then p.calendar_enabled when tk.due_time is not null then p.timed_task_enabled else p.task_enabled end
 $$;
 
 -- If a preference change moved the fire time into the future, retry instead of losing it.

@@ -144,7 +144,7 @@ export function createStore(supabase, user, notify) {
         const kind = species.find((item) => item.id === row.species_id);
         if (row.stage <= before || !kind) continue;
         const who = row.user_id === user.id ? "Your" : `${nameFor(row.user_id)}'s`;
-        notify(`${row.stage === 1 ? "🐣" : row.stage === 3 ? "🌟" : "✨"} ${who} ${kind.name} ${STAGE_WORDS[row.stage]}! ${kind.emoji}`);
+        notify(`${row.stage === 1 ? "🐣" : row.stage === 3 ? "🌟" : "✨"} ${who} ${row.nickname ? `${row.nickname} the ${kind.name}` : kind.name} ${STAGE_WORDS[row.stage]}! ${kind.emoji}`);
       }
     }
     localStorage.setItem(key, JSON.stringify(next));

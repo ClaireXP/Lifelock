@@ -118,7 +118,7 @@ export function tasksOn({ tasks, assignments, completions, voids, dayResults }, 
     }
     if (!isSunday(day)) return [];
     const count = completions.filter((entry) => entry.task_id === task.id && entry.user_id === userId && entry.completed
-      && entry.local_date >= weekStart(day) && entry.local_date <= day).length;
+      && entry.local_date >= weekStart(day) && entry.local_date <= day).reduce((sum, entry) => sum + (entry.times ?? 1), 0);
     return [{ id: task.id, title: task.title, kind: task.kind, done: count >= task.target, voided, target: task.target,
       count, live: false, task }];
   }).sort(byDoneTime);

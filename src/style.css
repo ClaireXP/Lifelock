@@ -161,7 +161,19 @@ dialog.sheet::backdrop { background: rgba(0, 0, 0, .55); }
 @keyframes breathe { 50% { transform: scale(1.05); } }
 @keyframes glow { 50% { opacity: .5; transform: scale(1.1); } }
 @media (prefers-reduced-motion: reduce) { .creature, .creature-stage::before, .panel, dialog.sheet, .water-ring { animation: none !important; } .ring-value, .glass-fill { transition: none; } }
-.stat-row { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.stat-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.streak-banner { display: grid; grid-template-columns: auto auto minmax(0, 1fr); align-items: center; gap: 12px; width: 100%; padding: 14px 16px; text-align: left; color: var(--text); border: 1px solid rgba(255, 140, 60, .45); border-radius: 20px; background: linear-gradient(135deg, rgba(255, 120, 40, .22), rgba(245, 185, 66, .08)); }
+.streak-banner.cold { border-color: var(--line); background: var(--surface); }
+.streak-banner.safe { border-color: rgba(84, 209, 121, .5); }
+.streak-flame { font-size: 2.4rem; line-height: 1; }
+.streak-banner:not(.cold) .streak-flame { animation: flicker 2.4s ease-in-out infinite; }
+.streak-count { display: grid; justify-items: center; line-height: 1.05; }
+.streak-count strong { font-size: 2rem; font-variant-numeric: tabular-nums; }
+.streak-info { display: grid; gap: 6px; min-width: 0; }
+.streak-today.good { color: var(--good); font-weight: 600; }
+.streak-info .milestone-line { margin: 0; }
+@keyframes flicker { 0%, 100% { transform: scale(1) rotate(0); } 50% { transform: scale(1.08) rotate(-3deg); } }
+@media (prefers-reduced-motion: reduce) { .streak-banner .streak-flame { animation: none; } }
 .milestone-line { margin: -4px 2px 0; text-align: center; }
 .stat-pill { display: grid; justify-items: center; gap: 2px; padding: 12px 4px; background: var(--surface); border: 1px solid var(--line); border-radius: 16px; text-align: center; }
 .stat-pill strong { font-size: 1.1rem; }
@@ -187,6 +199,20 @@ input.check:checked::after { content: "✓"; color: #0f1218; font-weight: 800; f
 input.check:disabled { opacity: .4; cursor: default; }
 input.check:not(:disabled):not(:checked) { border-color: #8a93a6; }
 @media (hover: hover) { input.check:not(:disabled):not(:checked):hover { border-color: var(--good); } }
+.counter { display: flex; align-items: center; flex: none; border: 1px solid #4a5263; border-radius: 999px; }
+.counter.done { border-color: var(--good); }
+.counter span { min-width: 2.2em; text-align: center; font-size: .8rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+.counter.done span { color: var(--good); }
+.step-button { width: 28px; height: 28px; border: 0; padding: 0; background: none; color: var(--text); font-size: 1.05rem; line-height: 1; border-radius: 50%; }
+.step-button:disabled { opacity: .3; }
+.notify-type { display: grid; gap: 6px; padding: 8px 0; border-bottom: 1px solid var(--line); }
+.notify-type:last-of-type { border-bottom: 0; }
+.notify-type-head, .stack label.notify-type-head, .formbox label.notify-type-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; color: var(--text); font-size: .95rem; }
+input.switch { appearance: none; -webkit-appearance: none; position: relative; width: 44px; min-width: 44px; height: 26px; margin: 0; padding: 0; border: 0; border-radius: 999px; background: #3a4150; cursor: pointer; transition: background .15s; }
+input.switch::after { content: ""; position: absolute; top: 3px; left: 3px; width: 20px; height: 20px; border-radius: 50%; background: #fff; transition: transform .15s; }
+input.switch:checked { background: var(--good); }
+input.switch:checked::after { transform: translateX(18px); }
+.notify-type input:disabled:not(.switch) { opacity: .4; }
 .reminder-control { width: 100%; }
 .reminder-control > .button { width: 100%; }
 .reminder-panel .formbox { margin-top: 8px; }
@@ -348,7 +374,7 @@ input.check:not(:disabled):not(:checked) { border-color: #8a93a6; }
 @media (max-width: 370px) {
   .month-cell { min-height: 64px; }
   .quick-add { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-  .stat-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .streak-banner { gap: 10px; padding: 12px; }
   .creature-stage { width: 84px; height: 84px; }
   .creature { font-size: 3.4rem; }
 }
