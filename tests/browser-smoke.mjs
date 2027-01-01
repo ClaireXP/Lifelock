@@ -678,7 +678,8 @@ try {
   const calWeek = calPanel.locator('[data-group="week"]');
   await calWeek.getByText("Laundry").waitFor();
   const calOrder = await calPanel.locator("h3.group-title").evaluateAll((nodes) => nodes.map((node) => node.textContent));
-  assert.deepEqual(calOrder.filter((text) => ["Tasks", "This week", "Schedule"].includes(text)), ["Tasks", "This week", "Schedule"]);
+  assert.deepEqual(calOrder.filter((text) => ["Tasks", "This week", "Schedule"].includes(text)), ["Tasks", "Schedule", "This week"]);
+  assert.equal(await calWeek.evaluate((node) => node.nextElementSibling?.dataset.group), "calendar", "the hourly calendar comes right after This week");
   await calPanel.getByRole("button", { name: "Month", exact: true }).click();
   await page.getByRole("button", { name: "Home", exact: true }).click();
   // Several-times-a-week: +/− counter, including twice in one day.

@@ -346,14 +346,15 @@ export function mountCalendar(container, store, calendarSync, { openSettings }) 
           element("span", { className: "muted small" }, total ? `${done} of ${total} done` : "")),
         items.length ? element("div", { className: "list-card" }, ...items.map(taskItemRow))
           : element("p", { className: "muted small" }, cursor < today() ? "No tasks recorded." : "No tasks for this day.")) : null,
+      showEvents() ? element("section", { className: "group", "data-group": "schedule" },
+        element("h3", { className: "group-title" }, "Schedule"),
+        allDay.length ? element("div", { className: "list-card" }, ...allDay.map((event) => eventRow(event, cursor))) : null) : null,
+      // Weekly tasks sit between the schedule's all-day items and the hour-by-hour calendar.
       showTasks() && weekly.length ? element("section", { className: "group", "data-group": "week" },
         element("div", { className: "group-head" }, element("h3", { className: "group-title" }, "This week"),
           element("span", { className: "muted small" }, `${weekProgress.done} of ${weekProgress.total} finished`)),
         element("div", { className: "list-card" }, ...weekly.map(taskItemRow))) : null,
-      showEvents() ? element("section", { className: "group" },
-        element("h3", { className: "group-title" }, "Schedule"),
-        allDay.length ? element("div", { className: "list-card" }, ...allDay.map((event) => eventRow(event, cursor))) : null,
-        element("div", { className: "day-grid" }, timeGrid([cursor]))) : null);
+      showEvents() ? element("div", { className: "day-grid", "data-group": "calendar" }, timeGrid([cursor])) : null);
   }
 
   function listView() {
