@@ -248,18 +248,25 @@ export function mountTasks(container, store) {
     filters, list);
 
   function render(data) {
-    filters.replaceChildren(...[["mine", "Mine"], ["all", "Everyone"]].map(([value, label]) => {
+    const partners = data.profiles.filter((profile) => profile.id !== store.user.id);
+    const tabs = [["mine", "Mine"], ...partners.map((profile) => [profile.id, store.nameFor(profile.id)]), ["all", "Everyone"]];
+    if (!tabs.some(([value]) => value === filter)) filter = "mine";
+    filters.replaceChildren(...tabs.map(([value, label]) => {
       const tab = button(label, () => { filter = value; render(store.data); }, "segment");
       tab.setAttribute("aria-pressed", String(filter === value));
       return tab;
     }));
+    const owner = filter === "mine" ? store.user.id : filter;
     const visible = data.tasks.filter((task) => filter === "all"
-      || data.assignments.some((entry) => entry.task_id === task.id && entry.user_id === store.user.id));
+      || data.assignments.some((entry) => entry.task_id === task.id && entry.user_id === owner));
     if (!visible.length) {
+      const emptyText = !data.tasks.length ? "No tasks yet."
+        : filter === "mine" ? "Nothing assigned to you."
+          : `Nothing assigned to ${store.nameFor(filter)}.`;
       list.replaceChildren(element("div", { className: "empty-state" },
         element("span", { className: "big-emoji" }, "📝"),
-        element("p", {}, data.tasks.length ? "Nothing assigned to you." : "No tasks yet."),
-        button("Add your first task", () => openTaskForm(store), "button secondary")));
+        element("p", {}, emptyText),
+        button(data.tasks.length ? "Add a task" : "Add your first task", () => openTaskForm(store), "button secondary")));
       return;
     }
     const groups = [

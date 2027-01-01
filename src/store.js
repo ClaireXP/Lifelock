@@ -38,9 +38,16 @@ export function createStore(supabase, user, notify) {
 
   function nameFor(id) {
     if (id === user.id) return "You";
-    const others = data.profiles.filter((profile) => profile.id !== user.id);
-    const index = others.findIndex((profile) => profile.id === id);
+    const profile = data.profiles.find((entry) => entry.id === id);
+    if (profile?.display_name) return profile.display_name;
+    const others = data.profiles.filter((entry) => entry.id !== user.id);
+    const index = others.findIndex((entry) => entry.id === id);
     return others.length <= 1 ? "Partner" : `Partner ${index + 1}`;
+  }
+
+  // Own name as others would see it (nameFor returns "You" for the signed-in user).
+  function myName() {
+    return data.profiles.find((entry) => entry.id === user.id)?.display_name || null;
   }
 
   async function loadRewards() {
@@ -223,7 +230,7 @@ export function createStore(supabase, user, notify) {
   window.addEventListener("lifelock:refresh", onRefresh);
 
   return {
-    data, user, supabase, notify, nameFor, refresh, mutate, subscribe, start,
+    data, user, supabase, notify, nameFor, myName, refresh, mutate, subscribe, start,
     dispose() {
       disposed = true;
       clearInterval(timer);

@@ -25,6 +25,12 @@ function stat(icon, value, label, onClick) {
     element("span", { className: "muted tiny" }, label));
 }
 
+export function xpToday(data, userId) {
+  const today = data.state?.local_date;
+  return data.ledger.reduce((total, row) =>
+    row.user_id === userId && row.local_date === today ? total + Number(row.xp_delta || 0) : total, 0);
+}
+
 export function mountHome(container, store, { goTo, openCheckIn }) {
   let checkIn = null;
   const hero = element("section", { className: "hero" });
@@ -109,7 +115,7 @@ export function mountHome(container, store, { goTo, openCheckIn }) {
     stats.replaceChildren(
       stat("🔥", String(state.streak), "day streak", () => goTo("stats")),
       stat("🪙", Number(state.coins).toLocaleString(), "coins", () => goTo("shop")),
-      stat("⭐", Number(state.xp).toLocaleString(), "total XP", () => goTo("stats")),
+      stat("⭐", xpToday(data, user.id).toLocaleString(), "XP today", () => goTo("stats")),
       stat("❄️", String(state.freezes), state.freezes === 1 ? "freeze" : "freezes", () => goTo("shop")));
     const next = nextMilestone(Number(state.streak));
     const togo = next.streak - Number(state.streak);

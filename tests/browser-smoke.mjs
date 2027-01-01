@@ -160,6 +160,12 @@ try {
       data = request.headers().accept?.includes("vnd.pgrst.object") ? profile : [profile];
     } else if (name === "settle_my_days") data = { caught_up: true };
     else if (name === "my_state") data = { ...profile, level: 1, local_date: today, caught_up: true };
+    else if (name === "set_display_name") {
+      const body = request.postDataJSON();
+      const target = body.p_user_id === userId ? profile : partnerProfile;
+      target.display_name = body.p_name || null;
+      data = null;
+    }
     else if (name === "save_task") {
       const body = request.postDataJSON();
       const saved = { id: taskId, title: body.p_title, details: body.p_details, kind: body.p_kind, target: body.p_target,
@@ -400,6 +406,16 @@ try {
   await stepsRow.getByRole("button", { name: "Save" }).click();
   await page.getByText(/Steps goal changed/).waitFor();
   assert.equal(healthGoals.find((row) => row.metric === "steps").daily_target, 9000);
+  const names = page.locator("#name-settings");
+  await names.getByLabel("Your partner's name").fill("Dylan");
+  await names.getByRole("button", { name: "Save names" }).click();
+  await page.getByText("Names saved.").waitFor();
+  assert.equal(partnerProfile.display_name, "Dylan");
+  assert.equal(await names.getByLabel("Your name").evaluate((input) => getComputedStyle(input).fontSize), "16px");
+  await names.getByLabel("Your partner's name").fill("");
+  await names.getByRole("button", { name: "Save names" }).click();
+  await page.waitForFunction(() => !document.querySelector("#name-settings button")?.disabled);
+  assert.equal(partnerProfile.display_name, null);
   await page.locator('dialog[aria-label="Settings"]').getByRole("button", { name: "Close" }).click();
   const checkIn = page.locator('dialog[aria-label="Daily check-in"]');
   await checkIn.getByLabel("Screen time hours").fill("1");
@@ -502,6 +518,8 @@ try {
   await rivalry.getByLabel(/^Pets hatched \(not scored\): you 1, Partner 1$/).waitFor();
   await rivalry.getByRole("button", { name: "Month", exact: true }).click();
   await rivalry.getByLabel(/^This month: you \d+, Partner \d+$/).waitFor();
+  await rivalry.getByText("· ⭐ 240 total XP").waitFor();
+  await page.locator("#home-panel").getByRole("button", { name: /^\d+ XP today$/ }).waitFor();
   await rivalry.scrollIntoViewIfNeeded();
   await shot("rivalry");
   await rivalry.getByRole("button", { name: "Partner's pets ›" }).click();
@@ -523,6 +541,11 @@ try {
   await completionResponse;
   await page.waitForFunction(() => document.querySelector('#tasks-panel [aria-label="Complete Read together"]')?.checked);
   assert.equal(completions[0].completed, true);
+  await tasksPanel.getByRole("button", { name: "Partner", exact: true }).click();
+  await tasksPanel.locator(".task-groups .task, .task-groups .empty-state").first().waitFor();
+  await tasksPanel.getByRole("button", { name: "Everyone", exact: true }).click();
+  await tasksPanel.getByText("Read together").waitFor();
+  await tasksPanel.getByRole("button", { name: "Mine", exact: true }).click();
   await shot("tasks");
   await tasksPanel.getByRole("button", { name: "More actions for Read together" }).click();
   await shot("task-actions");

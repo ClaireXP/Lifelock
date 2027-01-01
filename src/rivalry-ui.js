@@ -97,7 +97,8 @@ export function rivalryCard(store) {
           element("span", { className: "versus-label center muted small" }, "🐾 Collection (all time)"),
           element("span", { className: "versus-value right" }, `${theirPets.hatched.length} · 🌟${theirPets.legendary.length}`)) : null),
       petsReady ? element("div", { className: "group-head" },
-        element("h3", { className: "group-title small-title" }, `${name}'s egg`),
+        element("h3", { className: "group-title small-title" }, `${name}'s egg`,
+          element("span", { className: "muted small partner-xp" }, ` · ⭐ ${Number(partner.xp || 0).toLocaleString()} total XP`)),
         button(`${name}'s pets ›`, () => openCompendium(store, { tab: "partner" }), "link-button")) : null,
       petsReady ? questCard(store, { userId: partner.id, compact: true }) : null].filter(Boolean));
   }

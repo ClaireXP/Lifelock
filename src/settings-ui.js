@@ -4,6 +4,7 @@ import { registerPushDevice, sendTestNotification, unregisterPushDevice } from "
 import { calendarSettingsCard } from "./calendar-settings-ui.js";
 import { goalSettingsCard } from "./goals-ui.js";
 import { waterSettingsCard } from "./water-ui.js";
+import { namesCard } from "./names-ui.js";
 import { clockLabel, clockValueToLead, leadToClockValue } from "./task-model.js";
 
 export function mountSettings(container, store, calendarSync) {
@@ -127,7 +128,8 @@ export function mountSettings(container, store, calendarSync) {
   const calendars = calendarSettingsCard(store, calendarSync);
   const goals = goalSettingsCard(store);
   const water = waterSettingsCard(store);
-  container.replaceChildren(appearance, goals.card, water, calendars.card, reminders, profile, account);
+  const names = namesCard(store);
+  container.replaceChildren(names.card, appearance, goals.card, water, calendars.card, reminders, profile, account);
   const detectedZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
   if (detectedZone) {
     supabase.rpc("bootstrap_profile", { p_timezone: detectedZone }).single().then(({ data, error }) => {
@@ -158,5 +160,5 @@ export function mountSettings(container, store, calendarSync) {
     calendarLead.value = String(preferences.calendar_lead_minutes);
     notificationStatus.textContent = preferences.enabled ? "Reminders are enabled for your account." : "Reminders are disabled for your account.";
   });
-  return () => { disposed = true; calendars.dispose(); goals.dispose(); water.dispose(); };
+  return () => { disposed = true; calendars.dispose(); goals.dispose(); water.dispose(); names.dispose(); };
 }

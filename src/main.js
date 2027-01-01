@@ -103,7 +103,8 @@ if (!supabaseUrl || !supabaseKey) {
     navButtons[0].setAttribute("aria-current", "page");
 
     const name = session.user.user_metadata?.full_name || session.user.email || "You";
-    const initials = name.split(/[\s@.]+/).filter(Boolean).slice(0, 2).map((part) => part[0].toUpperCase()).join("");
+    const initialsOf = (value) => value.split(/[\s@.]+/).filter(Boolean).slice(0, 2).map((part) => [...part][0].toUpperCase()).join("");
+    const initials = initialsOf(name);
     const settingsSheet = createSheet("Settings", { persistent: true });
     const checkInSheet = createSheet("Daily check-in", { persistent: true });
     const statsSheet = createSheet("Stats", { persistent: true, page: true });
@@ -118,11 +119,12 @@ if (!supabaseUrl || !supabaseKey) {
       }
     }
     store.openSettings = openSettings;
+    const avatar = element("button", { type: "button", className: "avatar", "aria-label": "Settings",
+      onClick: settingsSheet.open }, initials || "⚙");
     root.replaceChildren(
       element("header", { className: "app-header" },
         element("h1", {}, "Life", element("span", { className: "accent-text" }, "lock")),
-        element("button", { type: "button", className: "avatar", "aria-label": "Settings",
-          onClick: settingsSheet.open }, initials || "⚙")),
+        avatar),
       element("main", { className: "app-main" }, ...Object.values(panels)),
       element("nav", { className: "bottom-nav", "aria-label": "Main navigation" }, ...navButtons),
       notifyBox,
@@ -137,6 +139,7 @@ if (!supabaseUrl || !supabaseKey) {
       mountHealth(checkInSheet.body, store, home.setCheckIn),
       mountCalendar(panels.calendar, store, calendarSync, { openSettings }),
       mountSettings(settingsSheet.body, store, calendarSync),
+      store.subscribe(() => { avatar.textContent = initialsOf(store.myName() || name) || "⚙"; }),
       store.dispose,
       calendarSync.dispose,
       () => { settingsSheet.dialog.remove(); checkInSheet.dialog.remove(); statsSheet.dialog.remove(); },
