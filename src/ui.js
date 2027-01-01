@@ -18,5 +18,8 @@ export function button(text, onClick, className = "button") {
 }
 
 export function errorMessage(error) {
+  if (error?.code === "PGRST202") {
+    return "This needs a database update: run the newest migration files in Supabase (see the README), then try again.";
+  }
   return error instanceof Error ? error.message : String(error?.message || error);
 }

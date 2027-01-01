@@ -69,6 +69,8 @@ const petRows = [
   { user_id: partnerId, species_id: "cat", stage: 0, questing: true, quest_started_on: today, favorite: false, hatched_at: null },
 ];
 const petCalls = [];
+const petSwitches = [];
+const markCalls = [];
 function petMember(id) {
   const quest = petRows.find((row) => row.user_id === id && row.questing);
   const kind = quest && petSpecies.find((item) => item.id === quest.species_id);
@@ -179,8 +181,18 @@ try {
     } else if (name === "set_completion") {
       const body = request.postDataJSON();
       completions.splice(0, completions.length, { task_id: body.p_task_id, user_id: userId,
-        local_date: body.p_local_date, completed: body.p_completed });
-      data = { completed: body.p_completed };
+        local_date: body.p_local_date, completed: body.p_completed, done_by: body.p_completed ? [userId] : [] });
+      data = { completed: body.p_completed, xp: body.p_completed ? 5 : 0 };
+    } else if (name === "mark_task") {
+      const body = request.postDataJSON();
+      markCalls.push(body);
+      const doers = body.p_completed ? body.p_doers || [userId] : [];
+      const list = body.p_user_id === userId ? completions : partnerCompletions;
+      const index = list.findIndex((row) => row.task_id === body.p_task_id && row.user_id === body.p_user_id && row.local_date === body.p_local_date);
+      if (index >= 0) list.splice(index, 1);
+      list.push({ task_id: body.p_task_id, user_id: body.p_user_id, local_date: body.p_local_date,
+        completed: body.p_completed, done_by: doers, marked_by: body.p_user_id === userId ? null : userId });
+      data = { completed: body.p_completed, done_by: doers, xp: 5 * doers.length };
     } else if (name === "sync_calendar") {
       const body = request.postDataJSON();
       calendarSources = [...calendarSources.filter((source) => source.calendar_id !== body.p_calendar_id),
@@ -305,15 +317,23 @@ try {
     else if (name === "pet_overview") data = { members: [petMember(userId), petMember(partnerId)], events: [] };
     else if (name === "pet_species") data = petSpecies;
     else if (name === "pets") data = petRows;
+    else if (name === "pet_switches") data = petSwitches;
     else if (name === "choose_egg") {
       const body = request.postDataJSON();
       petCalls.push(["choose_egg", body.p_species]);
-      const previous = petRows.find((row) => row.user_id === userId && row.questing);
-      if (previous) previous.questing = false;
-      let row = petRows.find((item) => item.user_id === userId && item.species_id === body.p_species);
-      if (!row) petRows.push(row = { user_id: userId, species_id: body.p_species, stage: 0, favorite: false, hatched_at: null });
-      Object.assign(row, { questing: true, quest_started_on: today });
-      data = { pet: row, previous: previous?.species_id ?? null, events: [] };
+      const current = petRows.find((row) => row.user_id === userId && row.questing);
+      if (current && current.species_id === body.p_species) {
+        petSwitches.splice(0);
+        data = { cancelled: true, species_id: body.p_species, events: [] };
+      } else if (current) {
+        petSwitches.splice(0, 1, { user_id: userId, species_id: body.p_species, effective_on: "tomorrow" });
+        data = { scheduled: true, species_id: body.p_species, effective_on: "tomorrow", previous: current.species_id, events: [] };
+      } else {
+        let row = petRows.find((item) => item.user_id === userId && item.species_id === body.p_species);
+        if (!row) petRows.push(row = { user_id: userId, species_id: body.p_species, stage: 0, favorite: false, hatched_at: null });
+        Object.assign(row, { questing: true, quest_started_on: today });
+        data = { pet: row, previous: null, events: [] };
+      }
     } else if (name === "set_favorite_pet") {
       const body = request.postDataJSON();
       petCalls.push(["set_favorite_pet", body.p_species]);
@@ -350,7 +370,7 @@ try {
       const body = request.postDataJSON();
       kudosCalls.push(body);
       kudosRows.push({ id: 1, from_user: userId, to_user: body.p_to_user, task_id: body.p_task_id, local_date: body.p_local_date,
-        size: body.p_size, xp: body.p_size === "big" ? 30 : 15, note: body.p_note, created_at: new Date().toISOString() });
+        size: body.p_size, xp: { meaningful: 3, medium: 10, big: 25 }[body.p_size], note: body.p_note, created_at: new Date().toISOString() });
       data = { xp: kudosRows.at(-1).xp };
     }
     else if (name === "task_voids") data = [];
@@ -411,7 +431,10 @@ try {
   await names.getByRole("button", { name: "Save names" }).click();
   await page.getByText("Names saved.").waitFor();
   assert.equal(partnerProfile.display_name, "Dylan");
-  assert.equal(await names.getByLabel("Your name").evaluate((input) => getComputedStyle(input).fontSize), "16px");
+  await page.waitForFunction(() => {
+    const input = document.querySelector("#name-settings input");
+    return input && getComputedStyle(input).fontSize === "16px";
+  });
   await names.getByLabel("Your partner's name").fill("");
   await names.getByRole("button", { name: "Save names" }).click();
   await page.waitForFunction(() => !document.querySelector("#name-settings button")?.disabled);
@@ -486,21 +509,22 @@ try {
   await sheet.getByRole("button", { name: "Cat: 🥚 Incubating" }).waitFor();
   await sheet.getByRole("button", { name: "Chick: Available" }).click();
   await sheet.getByRole("button", { name: "Choose the Chick egg" }).click();
-  await sheet.getByText("Are you sure? Your progress on the timed quest for the Cat (keep a 7-day streak during the quest) will be reset.", { exact: false }).waitFor();
+  await sheet.getByText("Your Cat keeps today's progress, and the Chick takes over tomorrow. The Cat's timed progress (keep a 7-day streak during the quest) will reset.", { exact: false }).waitFor();
   await shot("switch-egg");
   await sheet.getByRole("button", { name: "Cancel" }).click();
   assert.equal(petCalls.length, 1);
   await sheet.getByRole("button", { name: "Choose the Chick egg" }).click();
-  await sheet.getByRole("button", { name: "Switch to Chick" }).click();
-  await page.getByText("🥚 Chick egg chosen. Its quest starts today!").waitFor();
+  await sheet.getByRole("button", { name: "Switch to Chick tomorrow" }).click();
+  await page.getByText("🥚 Switching to the Chick tomorrow. Your Cat keeps today.").waitFor();
   assert.deepEqual(petCalls.at(-1), ["choose_egg", "chick"]);
   await page.locator('dialog[aria-label="Pet"]').waitFor({ state: "detached" });
-  await sheet.getByRole("button", { name: "Cat: ⏸ Paused egg" }).click();
-  await sheet.getByText("⏸ Paused. Counted progress is saved", { exact: false }).waitFor();
-  await sheet.getByRole("button", { name: "Choose the Cat egg" }).click();
-  // The chick has no timed goals, so switching away needs no confirmation.
-  await page.getByText("🥚 Back to raising the Cat. Saved progress kept!").waitFor();
+  await sheet.getByRole("button", { name: "Chick: ⏭ Starts tomorrow" }).waitFor();
+  await sheet.getByRole("button", { name: "Cat: 🥚 Incubating" }).click();
+  await sheet.getByText("⏭ You're switching to the Chick tomorrow.").waitFor();
+  await sheet.getByRole("button", { name: "Cancel switch, keep the Cat" }).click();
+  await page.getByText("Switch cancelled. You're still raising the Cat.").waitFor();
   assert.deepEqual(petCalls.at(-1), ["choose_egg", "cat"]);
+  assert.equal(petSwitches.length, 0);
   await page.locator('dialog[aria-label="Pet"]').waitFor({ state: "detached" });
   await closeSheet();
   await page.locator('#home-panel [data-quest="cat"]').first().getByText("Cat egg → Baby").waitFor();
@@ -581,13 +605,48 @@ try {
 
   // Mark complete from the ⋯ sheet.
   await tasksPanel.getByRole("button", { name: "More actions for Read together" }).click();
-  await sheet.getByRole("button", { name: /Mark not done/ }).click();
+  await sheet.getByRole("button", { name: /not done/ }).click();
   await page.waitForFunction(() => document.querySelector('#tasks-panel [aria-label="Complete Read together"]')?.checked === false);
   assert.equal(completions[0].completed, false);
   await tasksPanel.getByRole("button", { name: "More actions for Read together" }).click();
   await sheet.getByRole("button", { name: /Mark complete/ }).click();
+  await sheet.getByText("“Read together” counts as done for you.", { exact: false }).waitFor();
+  await sheet.getByRole("button", { name: /Partner did it/ }).click();
   await page.waitForFunction(() => document.querySelector('#tasks-panel [aria-label="Complete Read together"]')?.checked);
-  assert.equal(completions[0].completed, true);
+  assert.deepEqual(markCalls.at(-1).p_doers, [partnerId]);
+  await tasksPanel.getByText(/done by Partner/).waitFor();
+
+  // Mark a partner's task done for them, then uncheck it.
+  const chore = { id: "40000000-0000-0000-0000-000000000009", title: "Take out trash", details: "", kind: "daily",
+    target: 1, due_date: null, due_time: null, visibility: "shared", created_by: partnerId };
+  const weekly = { id: "40000000-0000-0000-0000-000000000010", title: "Laundry", details: "", kind: "weekly",
+    target: 1, due_date: null, due_time: null, visibility: "shared", created_by: userId };
+  tasks.push(chore, weekly);
+  assignments.push({ task_id: chore.id, user_id: partnerId }, { task_id: weekly.id, user_id: userId });
+  await page.evaluate(() => window.dispatchEvent(new Event("lifelock:refresh")));
+  await tasksPanel.getByRole("button", { name: "Partner", exact: true }).click();
+  await tasksPanel.getByLabel("Complete Take out trash for Partner").click();
+  await sheet.getByRole("button", { name: /I did it/ }).click();
+  await tasksPanel.getByText(/done by you/).waitFor();
+  assert.equal(markCalls.at(-1).p_user_id, partnerId);
+  assert.deepEqual(markCalls.at(-1).p_doers, [userId]);
+  await shot("partner-task-done");
+  await tasksPanel.getByLabel("Uncheck Take out trash for Partner").click();
+  await sheet.getByRole("button", { name: "Uncheck it" }).click();
+  await page.waitForFunction(() => document.querySelector('#tasks-panel [aria-label="Complete Take out trash for Partner"]')?.checked === false);
+  assert.equal(markCalls.at(-1).p_completed, false);
+  await tasksPanel.getByRole("button", { name: "Mine", exact: true }).click();
+  await page.getByRole("button", { name: "Home", exact: true }).click();
+  const homePanel = page.locator("#home-panel");
+  await homePanel.getByRole("heading", { name: "This week" }).waitFor();
+  await homePanel.getByText("0 of 1 finished").waitFor();
+  await homePanel.getByText("Laundry", { exact: true }).waitFor();
+  await shot("home-this-week");
+  tasks.splice(tasks.indexOf(chore), 2);
+  assignments.splice(-2);
+  partnerCompletions.splice(0);
+  await page.evaluate(() => window.dispatchEvent(new Event("lifelock:refresh")));
+  await homePanel.getByRole("heading", { name: "This week" }).waitFor({ state: "detached" });
 
   // Kudos: cheer a partner's task finished today, then receive kudos back.
   const partnerTask = { id: "40000000-0000-0000-0000-000000000001", title: "Deep clean kitchen", details: "", kind: "once",
@@ -606,7 +665,7 @@ try {
   await sheet.getByLabel("Note (optional)").fill("Sparkling! Thank you 💛");
   await shot("kudos");
   await sheet.getByRole("button", { name: "Send kudos" }).click();
-  await page.getByText("🏆 Kudos sent! Partner gets +30 XP.").waitFor();
+  await page.getByText("🏆 Kudos sent! Partner gets +25 XP.").waitFor();
   assert.deepEqual(kudosCalls, [{ p_task_id: partnerTask.id, p_to_user: partnerId, p_local_date: today,
     p_size: "big", p_note: "Sparkling! Thank you 💛" }]);
   await kudosSection.waitFor({ state: "hidden" });

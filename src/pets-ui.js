@@ -102,15 +102,19 @@ export function petAvatar(species, stage, { size = "md", locked = false } = {}) 
 
 // Helpers over store.data.pets.
 export function petState(store, userId = store.user.id) {
-  const { species, owned, members } = store.data.pets;
+  const { species, owned, members, switches = [] } = store.data.pets;
   const mine = owned.filter((row) => row.user_id === userId);
   const member = members.find((item) => item.user_id === userId) || { unlocks: {}, quest: null };
   const speciesById = (id) => species.find((item) => item.id === id);
   const pet = (id) => mine.find((row) => row.species_id === id);
   const favoriteRow = mine.find((row) => row.favorite);
+  const switchRow = switches.find((row) => row.user_id === userId);
   return {
     species, mine, member, speciesById, pet,
     quest: member.quest ? { ...member.quest, species: speciesById(member.quest.species_id) } : null,
+    // A switch chosen today that starts on effective_on (tomorrow).
+    pendingSwitch: switchRow && speciesById(switchRow.species_id)
+      ? { ...switchRow, species: speciesById(switchRow.species_id) } : null,
     favorite: favoriteRow ? { row: favoriteRow, species: speciesById(favoriteRow.species_id) } : null,
     hatched: mine.filter((row) => row.stage >= 1),
     legendary: mine.filter((row) => row.stage === 3),
@@ -179,10 +183,15 @@ export function openSpecies(store, speciesId, { userId = store.user.id } = {}) {
       progress ? progress[index] : { criteria: list },
       { reached: stage > index, current: Boolean(progress) && stage === index, showValues: Boolean(progress), species: state.species }));
     const actions = [];
-    if (mineView && stage < 3 && !questing) {
+    const pendingHere = state.pendingSwitch?.species_id === speciesId;
+    if (mineView && stage < 3 && !questing && !pendingHere) {
       const choose = button(stage > 0 ? `Keep raising the ${species.name}` : `Choose the ${species.name} egg`, () => chooseEgg(store, species, { after: () => sheet.close() }), "button");
       choose.disabled = !unlock?.met || busy;
       actions.push(choose);
+    }
+    if (mineView && state.pendingSwitch && (pendingHere || questing)) {
+      actions.push(button(`Cancel switch, keep the ${state.quest?.species?.name || "current pet"}`,
+        () => chooseEgg(store, state.quest.species, { after: () => sheet.close() }), "button secondary"));
     }
     if (mineView && stage >= 1 && !row.favorite) {
       actions.push(button("★ Make favorite companion", async () => {
@@ -203,6 +212,8 @@ export function openSpecies(store, speciesId, { userId = store.user.id } = {}) {
       questing ? element("p", { className: "muted small" },
         `Quest started ${state.quest.started_on}.${timedAhead(species, stage).length ? " ⏱ Timed goals count this egg's own weeks and months from that day." : ""}`)
         : saved && stage < 3 ? element("p", { className: "muted small" }, "⏸ Paused. Counted progress is saved; timed goals start over when you pick it again.") : null,
+      pendingHere || (questing && state.pendingSwitch) ? element("p", { className: "small" },
+        `⏭ ${mineView ? "You're" : `${store.nameFor(userId)} is`} switching to the ${state.pendingSwitch.species.name} tomorrow.`) : null,
       element("h3", { className: "section-label" }, "Raise it"),
       ...tiers,
       element("h3", { className: "section-label" }, unlock?.met ? "Unlock ✓" : "Unlock 🔒"),
@@ -217,20 +228,24 @@ export function openSpecies(store, speciesId, { userId = store.user.id } = {}) {
 
 export async function chooseEgg(store, species, { after } = {}) {
   const { quest, member } = petState(store);
-  if (quest && quest.species_id !== species.id) {
+  const switching = quest && quest.species_id !== species.id;
+  if (switching) {
     const timed = timedAhead(quest.species, quest.stage);
-    if (timed.length) {
-      const goals = timed.map((criterion) => describeCriterion(criterion, [], { quest: true }).toLowerCase()).join("; ");
-      const ok = await confirmSheet("Switch eggs?",
-        `Are you sure? Your progress on the timed quest for the ${quest.species.name} (${goals}) will be reset. Counted progress like cups, steps and tasks is kept.`,
-        `Switch to ${species.name}`, { danger: true });
-      if (!ok) return;
-    }
+    const goals = timed.map((criterion) => describeCriterion(criterion, [], { quest: true }).toLowerCase()).join("; ");
+    const ok = await confirmSheet("Switch eggs tomorrow?",
+      `Your ${quest.species.name} keeps today's progress, and the ${species.name} takes over tomorrow. `
+        + (timed.length ? `The ${quest.species.name}'s timed progress (${goals}) will reset. ` : "")
+        + "Counted progress like cups, steps and tasks is kept. You can cancel until midnight.",
+      `Switch to ${species.name} tomorrow`, { danger: timed.length > 0 });
+    if (!ok) return;
   }
   const resumed = Boolean(member.saved?.[species.id]);
-  const result = await store.mutate("choose_egg", { p_species: species.id },
-    resumed ? `🥚 Back to raising the ${species.name}. Saved progress kept!` : `🥚 ${species.name} egg chosen. Its quest starts today!`);
-  if (result) after?.();
+  const result = await store.mutate("choose_egg", { p_species: species.id }, null);
+  if (!result) return;
+  if (result.scheduled) store.notify(`🥚 Switching to the ${species.name} tomorrow. Your ${quest?.species?.name || "current pet"} keeps today.`);
+  else if (result.cancelled) store.notify(`Switch cancelled. You're still raising the ${species.name}.`);
+  else store.notify(resumed ? `🥚 Back to raising the ${species.name}. Saved progress kept!` : `🥚 ${species.name} egg chosen. Its quest starts today!`);
+  after?.();
 }
 
 function speciesTile(store, species, state, userId) {
@@ -239,6 +254,7 @@ function speciesTile(store, species, state, userId) {
   const questing = state.quest?.species_id === species.id;
   const unlocked = state.unlocked(species.id);
   const status = stage === 3 ? "🌟 Legendary" : questing ? `🥚 ${stage ? STAGES[stage] : "Incubating"}`
+    : state.pendingSwitch?.species_id === species.id ? "⏭ Starts tomorrow"
     : stage > 0 ? `${STAGE_ICONS[stage]} ${STAGES[stage]}` : row ? "⏸ Paused egg" : unlocked ? "Available" : "🔒 Locked";
   const timed = speciesTags(species).some((tag) => tag.id === "timed");
   return element("button", { type: "button", className: `species-tile${unlocked || stage ? "" : " locked"}${questing ? " questing" : ""}${timed ? " timed" : ""}`,
@@ -277,7 +293,8 @@ export function questCard(store, { userId = store.user.id, compact = false } = {
     bar(fraction, `${species.name} progress to ${STAGES[next.stage]}`),
     compact ? null : element("span", { className: "muted tiny" }, pending.length
       ? pending.slice(0, 2).map((criterion) => `${describeCriterion(criterion, state.species, { quest: true })} (${criterionValue(criterion)})`).join(" · ")
-      : "Ready! Refreshing…")),
+      : "Ready! Refreshing…"),
+    state.pendingSwitch ? element("span", { className: "muted tiny" }, `⏭ Switching to the ${state.pendingSwitch.species.name} tomorrow`) : null),
   element("span", { className: "muted small" }, `${Math.round(fraction * 100)}%`));
 }
 

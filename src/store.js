@@ -29,7 +29,7 @@ export function createStore(supabase, user, notify) {
     water: { settings: [], logs: [], ready: true },
     steps: { settings: [], ready: false },
     goals: { targets: [], logs: [], bonuses: [], ready: true },
-    pets: { species: [], owned: [], members: [], ready: true },
+    pets: { species: [], owned: [], switches: [], members: [], ready: true },
   };
   const listeners = new Set();
   let disposed = false;
@@ -116,13 +116,18 @@ export function createStore(supabase, user, notify) {
     try {
       const overview = await supabase.rpc("pet_overview");
       if (overview.error) throw overview.error;
-      const [species, owned] = await Promise.all([
+      const [species, owned, switches] = await Promise.all([
         readAll(supabase, "pet_species", ["sort", "id"], (query) => query.eq("active", true)),
         readAll(supabase, "pets", ["user_id", "species_id"]),
+        // Next-day switches arrive with migration 000014.
+        readAll(supabase, "pet_switches", ["user_id"]).catch((error) => {
+          if (missingTable(error)) return [];
+          throw error;
+        }),
       ]);
-      return { species, owned, members: overview.data.members, ready: true };
+      return { species, owned, switches, members: overview.data.members, ready: true };
     } catch (error) {
-      if (missingTable(error)) return { species: [], owned: [], members: [], ready: false };
+      if (missingTable(error)) return { species: [], owned: [], switches: [], members: [], ready: false };
       throw error;
     }
   }

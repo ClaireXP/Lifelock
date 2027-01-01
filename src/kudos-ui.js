@@ -3,8 +3,9 @@ import { createSheet } from "./sheet.js";
 import { button, element } from "./ui.js";
 
 export const KUDOS_SIZES = [
-  { id: "medium", emoji: "👏", label: "Medium effort", xp: 15 },
-  { id: "big", emoji: "🏆", label: "Big effort", xp: 30 },
+  { id: "meaningful", emoji: "💛", label: "Meaningful", xp: 3 },
+  { id: "medium", emoji: "👏", label: "Medium effort", xp: 10 },
+  { id: "big", emoji: "🏆", label: "Big effort", xp: 25 },
 ];
 const NOTE_LIMIT = 280;
 
@@ -21,6 +22,7 @@ export function kudosOpportunities(data, userId) {
   return data.completions
     .filter((row) => row.user_id !== userId && row.completed !== false && tasks.has(row.task_id)
       && (row.local_date === today || row.local_date === yesterday)
+      && !(row.done_by || []).includes(userId)
       && !data.kudos.some((kudo) => kudo.from_user === userId && kudo.to_user === row.user_id
         && kudo.task_id === row.task_id && kudo.local_date === row.local_date))
     .map((row) => ({ task: tasks.get(row.task_id), userId: row.user_id, localDate: row.local_date }))

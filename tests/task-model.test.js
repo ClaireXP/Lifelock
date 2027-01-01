@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { byTime, clockValueToLead, leadToClockValue, taskStatus, weekStart } from "../src/task-model.js";
+import { byTime, clockValueToLead, currentCompletion, doneByLabel, leadToClockValue, splitAgenda, taskStatus, weekStart } from "../src/task-model.js";
 
 test("weekly goals stop accepting new days at their target while allowing undo", () => {
   const task = { id: "goal", kind: "x_per_week", target: 2 };
@@ -32,4 +32,26 @@ test("task times: labels, ordering, and end-of-day reminder conversion", () => {
   assert.equal(leadToClockValue(1440), "00:00");
   assert.equal(leadToClockValue(0), "");
   assert.equal(leadToClockValue(2880), "");
+});
+test("splitAgenda separates weekly tasks into their own group", () => {
+  const agenda = [{ task: { kind: "daily" } }, { task: { kind: "weekly" } }, { task: { kind: "x_per_week" } }, { task: { kind: "once" } }];
+  const { day, week } = splitAgenda(agenda);
+  assert.deepEqual(day.map((item) => item.task.kind), ["daily", "once"]);
+  assert.deepEqual(week.map((item) => item.task.kind), ["weekly", "x_per_week"]);
+});
+
+test("currentCompletion keeps one-time tasks done on later days", () => {
+  const rows = [{ task_id: "t", user_id: "a", local_date: "2026-05-01", completed: true }];
+  assert.equal(currentCompletion({ id: "t", kind: "once" }, "a", "2026-05-03", rows), rows[0]);
+  assert.equal(currentCompletion({ id: "t", kind: "daily" }, "a", "2026-05-03", rows), null);
+  assert.equal(currentCompletion({ id: "t", kind: "once" }, "b", "2026-05-03", rows), null);
+});
+
+test("doneByLabel names whoever did someone else's task", () => {
+  const nameFor = (id) => ({ me: "You", dylan: "Dylan" })[id];
+  assert.equal(doneByLabel({ completed: true, done_by: ["me"] }, "me", nameFor), "");
+  assert.equal(doneByLabel({ completed: true, done_by: ["dylan"] }, "me", nameFor), "done by Dylan");
+  assert.equal(doneByLabel({ completed: true, done_by: ["me"] }, "dylan", nameFor), "done by you");
+  assert.equal(doneByLabel({ completed: true, done_by: ["dylan", "me"] }, "me", nameFor), "done together");
+  assert.equal(doneByLabel({ completed: false, done_by: ["dylan"] }, "me", nameFor), "");
 });

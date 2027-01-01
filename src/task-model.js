@@ -96,6 +96,40 @@ export function todayAgenda(tasks, assignments, userId, localDate, completions, 
     }).filter((item) => item.show).sort((a, b) => byTime(a.task, b.task));
 }
 
+export const isWeeklyKind = (task) => task.kind === "weekly" || task.kind === "x_per_week";
+
+// Home's Today list: day-by-day tasks first, weekly ones in their own "This week" group.
+export function splitAgenda(agenda) {
+  return { day: agenda.filter((item) => !isWeeklyKind(item.task)), week: agenda.filter((item) => isWeeklyKind(item.task)) };
+}
+
+// "YYYY-MM-DD" in a member's time zone (each member's "today" follows their own zone).
+export function localDateIn(timezone, now = new Date()) {
+  try {
+    return new Intl.DateTimeFormat("en-CA", { timeZone: timezone, year: "numeric", month: "2-digit", day: "2-digit" }).format(now);
+  } catch {
+    return new Intl.DateTimeFormat("en-CA", { year: "numeric", month: "2-digit", day: "2-digit" }).format(now);
+  }
+}
+
+// The completion row in effect for a member's copy of a task today (one-time tasks stay done).
+export function currentCompletion(task, userId, localDate, completions) {
+  const rows = completions.filter((entry) => entry.task_id === task.id && entry.user_id === userId);
+  if (task.kind === "once") {
+    return rows.filter((entry) => entry.local_date <= localDate).sort((a, b) => b.local_date.localeCompare(a.local_date))[0] || null;
+  }
+  return rows.find((entry) => entry.local_date === localDate) || null;
+}
+
+// "done by Dylan" / "done together" when someone other than the assignee (also) did it.
+export function doneByLabel(row, ownerId, nameFor) {
+  const doers = row?.completed ? row.done_by || [] : [];
+  if (!doers.length || (doers.length === 1 && doers[0] === ownerId)) return "";
+  if (doers.length > 1) return "done together";
+  const who = nameFor(doers[0]);
+  return `done by ${who === "You" ? "you" : who}`;
+}
+
 export function getPendingRequest(key) {
   const storageKey = `lifelock:request:${key}`;
   let request = sessionStorage.getItem(storageKey);

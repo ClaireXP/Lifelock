@@ -5,7 +5,7 @@ import { addDays } from "./health.js";
 import { nextMilestone, unseenMilestones } from "./milestones.js";
 import { openCompendium, petAvatar, petState, questCard, STAGES } from "./pets-ui.js";
 import { rivalryCard } from "./rivalry-ui.js";
-import { todayAgenda } from "./task-model.js";
+import { splitAgenda, todayAgenda } from "./task-model.js";
 import { button, element } from "./ui.js";
 import { completionToggle, openTaskActions, openTaskForm, taskLabel } from "./tasks-ui.js";
 import { openWaterSheet } from "./water-ui.js";
@@ -132,21 +132,27 @@ export function mountHome(container, store, { goTo, openCheckIn }) {
         questCard(store));
     }
 
-    const doneCount = agenda.filter((item) => item.done).length;
-    today.replaceChildren(
+    const { day, week } = splitAgenda(agenda);
+    const agendaList = (items) => element("div", { className: "list-card" }, ...items.map(({ task, status }) =>
+      element("article", { className: `task${status.completed ? " done" : ""}` },
+        completionToggle(store, task, status),
+        element("button", { type: "button", className: "task-body link-body", onClick: () => openTaskActions(store, task) },
+          element("strong", {}, task.title),
+          element("span", { className: "muted small" }, taskLabel(store, task, status))))));
+    const weekDone = week.filter((item) => item.done).length;
+    today.replaceChildren(...[
       element("div", { className: "group-head" },
         element("h3", { className: "group-title" }, "Today"),
-        element("span", { className: "muted small" }, agenda.length ? `${doneCount} of ${agenda.length} done` : "")),
-      agenda.length
-        ? element("div", { className: "list-card" }, ...agenda.map(({ task, status }) =>
-          element("article", { className: `task${status.completed ? " done" : ""}` },
-            completionToggle(store, task, status),
-            element("button", { type: "button", className: "task-body link-body", onClick: () => openTaskActions(store, task) },
-              element("strong", {}, task.title),
-              element("span", { className: "muted small" }, taskLabel(store, task, status))))))
-        : element("div", { className: "empty-state" },
-          element("p", {}, "Nothing on your list today."),
-          button("+ Add a task", () => openTaskForm(store), "button secondary")));
+        element("span", { className: "muted small" }, day.length ? `${day.filter((item) => item.done).length} of ${day.length} done` : "")),
+      day.length ? agendaList(day) : null,
+      week.length ? element("div", { className: "group-head subgroup-head" },
+        element("h4", { className: "group-title small-title" }, "This week"),
+        element("span", { className: "muted small" }, `${weekDone} of ${week.length} finished`)) : null,
+      week.length ? agendaList(week) : null,
+      agenda.length ? null : element("div", { className: "empty-state" },
+        element("p", {}, "Nothing on your list today."),
+        button("+ Add a task", () => openTaskForm(store), "button secondary")),
+    ].filter(Boolean));
 
     const open = data.purchases.filter((purchase) => !purchase.fulfilled_at);
     waiting.hidden = !open.length;

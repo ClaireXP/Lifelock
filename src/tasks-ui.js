@@ -1,4 +1,4 @@
-import { byTime, clockLabel, getPendingRequest, taskStatus } from "./task-model.js";
+import { byTime, clockLabel, currentCompletion, doneByLabel, getPendingRequest, localDateIn, taskStatus } from "./task-model.js";
 import { button, element, errorMessage } from "./ui.js";
 import { reminderControl } from "./reminder-ui.js";
 import { confirmSheet, createSheet } from "./sheet.js";
@@ -18,17 +18,105 @@ export function completionToggle(store, task, status) {
   const mine = data.assignments.some((entry) => entry.task_id === task.id && entry.user_id === user.id);
   if (mine && !status.voided && isWaterTask(store, task)) return waterToggle(store, task);
   if (mine && !status.voided && isStepsTask(store, task)) return stepsToggle(store, task);
+  if (!mine) return partnerToggle(store, task);
   const check = element("input", { type: "checkbox", className: "check", "aria-label": `Complete ${task.title}` });
   check.checked = status.completed;
-  check.disabled = !mine || status.voided || (!status.canComplete && !status.completed);
+  check.disabled = status.voided || (!status.canComplete && !status.completed);
   check.addEventListener("change", async () => {
     check.disabled = true;
+    const checked = check.checked;
     const result = await store.mutate("set_completion", {
-      p_task_id: task.id, p_completed: check.checked, p_local_date: data.state.local_date,
-    }, check.checked ? `Nice! “${task.title}” done.` : "Task unchecked.");
-    if (!result) { check.checked = !check.checked; check.disabled = false; }
+      p_task_id: task.id, p_completed: checked, p_local_date: data.state.local_date,
+    }, null);
+    if (!result) { check.checked = !checked; check.disabled = false; return; }
+    store.notify(checked ? `Nice! “${task.title}” done.${result.xp ? ` +${result.xp} XP` : ""}` : "Task unchecked.");
   });
   return check;
+}
+
+function isLoggedTask(store, task) {
+  const { water, steps } = store.data;
+  return water.settings.some((row) => row.task_id === task.id) || steps.settings.some((row) => row.task_id === task.id);
+}
+
+export function memberDate(store, userId) {
+  if (userId === store.user.id) return store.data.state.local_date;
+  const profile = store.data.profiles.find((entry) => entry.id === userId);
+  return localDateIn(profile?.timezone);
+}
+
+export function partnerStatus(store, task, userId) {
+  const { data } = store;
+  return taskStatus(task, userId, memberDate(store, userId), data.completions, data.voids);
+}
+
+const possessive = (name) => (name === "You" ? "your" : `${name}'s`);
+
+// A task only your partner is assigned to: the box shows their progress and checks it off for them.
+function partnerToggle(store, task) {
+  const owners = store.data.assignments.filter((entry) => entry.task_id === task.id).map((entry) => entry.user_id);
+  const owner = owners[0];
+  const status = owner ? partnerStatus(store, task, owner) : { completed: false, canComplete: false, voided: false };
+  const name = owner ? store.nameFor(owner) : "";
+  const check = element("input", { type: "checkbox", className: "check",
+    "aria-label": `${status.completed ? "Uncheck" : "Complete"} ${task.title} for ${name}` });
+  check.checked = status.completed;
+  check.disabled = !owner || owners.length > 1 || status.voided || isLoggedTask(store, task)
+    || (!status.canComplete && !status.completed);
+  check.addEventListener("change", async () => {
+    check.checked = status.completed;
+    if (status.completed) await uncheckFor(store, task, owner);
+    else openWhoDidIt(store, task, owner);
+  });
+  return check;
+}
+
+async function uncheckFor(store, task, owner) {
+  const name = store.nameFor(owner);
+  if (!await confirmSheet(`Uncheck ${possessive(name)} task?`,
+    `“${task.title}” won't count as done for ${name} today, and whoever did it loses the 5 XP.`, "Uncheck it", { danger: true })) return false;
+  return Boolean(await store.mutate("mark_task", { p_task_id: task.id, p_user_id: owner, p_completed: false,
+    p_local_date: memberDate(store, owner), p_doers: null }, `“${task.title}” unchecked for ${name}.`));
+}
+
+// "Who did it?" for one member's copy of a task. The completion counts for that member;
+// each person who did it earns 5 XP. On a together task, "both" checks off both copies.
+export function openWhoDidIt(store, task, owner) {
+  const { data, user } = store;
+  const partner = data.profiles.find((profile) => profile.id !== user.id);
+  const assigned = data.assignments.filter((entry) => entry.task_id === task.id).map((entry) => entry.user_id);
+  const ownerName = store.nameFor(owner);
+  const sheet = createSheet("Who did it?");
+  const mark = async (forUser, doers, message) => store.mutate("mark_task", { p_task_id: task.id, p_user_id: forUser,
+    p_completed: true, p_local_date: memberDate(store, forUser), p_doers: doers }, message);
+  const choose = async (doers) => {
+    for (const node of sheet.body.querySelectorAll("button")) node.disabled = true;
+    const both = doers.length > 1;
+    let ok;
+    if (both && partner && assigned.includes(user.id) && assigned.includes(partner.id)) {
+      ok = await mark(user.id, [user.id], null);
+      const theirs = partnerStatus(store, task, partner.id);
+      if (ok && !theirs.completed && theirs.canComplete) {
+        ok = await mark(partner.id, [partner.id], null);
+      }
+      if (ok) store.notify(`Teamwork! “${task.title}” done for both of you. +5 XP each`);
+    } else {
+      const who = both ? "you both" : doers[0] === user.id ? "you" : store.nameFor(doers[0]);
+      const forWhom = owner === user.id ? "" : ` for ${ownerName}`;
+      ok = await mark(owner, doers, `“${task.title}” done${forWhom}. +5 XP for ${who}`);
+    }
+    if (ok) sheet.close();
+    else for (const node of sheet.body.querySelectorAll("button")) node.disabled = false;
+  };
+  sheet.body.append(
+    element("p", { className: "muted small" }, owner === user.id
+      ? `“${task.title}” counts as done for you. Whoever did it earns 5 XP.`
+      : `“${task.title}” counts as done for ${ownerName}. Whoever did it earns 5 XP.`),
+    element("div", { className: "action-list" },
+      button("🙋  I did it", () => choose([user.id]), "action-row"),
+      partner ? button(`🙌  ${store.nameFor(partner.id)} did it`, () => choose([partner.id]), "action-row") : null,
+      partner ? button("🤝  We both did it", () => choose([user.id, partner.id]), "action-row") : null));
+  sheet.open();
 }
 
 export function openTaskForm(store, task = null, defaults = {}) {
@@ -157,10 +245,17 @@ function deleteForm(store, task, sheet) {
   return form;
 }
 
+export function doneBySuffix(store, task, ownerId) {
+  const row = currentCompletion(task, ownerId, memberDate(store, ownerId), store.data.completions);
+  const label = doneByLabel(row, ownerId, store.nameFor);
+  return label ? ` · ${label}` : "";
+}
+
 export function taskLabel(store, task, status) {
   if (status.voided) return "🛡️ Voided today";
   if (isWaterTask(store, task)) return `💧 ${waterLabel(store)}`;
-  return isStepsTask(store, task) ? `👟 ${stepsLabel(store)}` : status.label;
+  if (isStepsTask(store, task)) return `👟 ${stepsLabel(store)}`;
+  return `${status.label}${doneBySuffix(store, task, store.user.id)}`;
 }
 
 export function openTaskActions(store, task) {
@@ -175,13 +270,38 @@ export function openTaskActions(store, task) {
   const actions = element("div", { className: "action-list" });
   const canToggle = mine && !status.voided && !isWaterTask(store, task) && !isStepsTask(store, task)
     && (status.canComplete || status.completed);
+  const hasPartner = data.profiles.some((profile) => profile.id !== user.id);
   if (canToggle) {
-    actions.append(button(status.completed ? "↩️  Mark not done" : "✅  Mark complete", async () => {
-      const result = await store.mutate("set_completion", {
-        p_task_id: task.id, p_completed: !status.completed, p_local_date: data.state.local_date,
-      }, status.completed ? "Task unchecked." : `Nice! “${task.title}” done.`);
-      if (result) sheet.close();
-    }, "action-row"));
+    actions.append(status.completed
+      ? button(hasPartner ? "↩️  Mark your part not done" : "↩️  Mark not done", async () => {
+        const result = await store.mutate("set_completion", {
+          p_task_id: task.id, p_completed: false, p_local_date: data.state.local_date,
+        }, "Task unchecked.");
+        if (result) sheet.close();
+      }, "action-row")
+      : button(hasPartner && assigned.length > 1 ? "✅  Mark your part complete…" : hasPartner ? "✅  Mark complete…" : "✅  Mark complete", async () => {
+        if (hasPartner) { sheet.close(); openWhoDidIt(store, task, user.id); return; }
+        const result = await store.mutate("set_completion", {
+          p_task_id: task.id, p_completed: true, p_local_date: data.state.local_date,
+        }, `Nice! “${task.title}” done.`);
+        if (result) sheet.close();
+      }, "action-row"));
+  }
+  for (const other of assigned.filter((id) => id !== user.id)) {
+    const theirs = partnerStatus(store, task, other);
+    const name = store.nameFor(other);
+    if (theirs.voided || isLoggedTask(store, task)) continue;
+    if (theirs.completed) {
+      actions.append(button(`↩️  Uncheck ${possessive(name)} ${mine ? "part" : "task"}`, async () => {
+        sheet.close();
+        await uncheckFor(store, task, other);
+      }, "action-row"));
+    } else if (theirs.canComplete) {
+      actions.append(button(`✅  Mark ${possessive(name)} ${mine ? "part" : "task"} complete…`, () => {
+        sheet.close();
+        openWhoDidIt(store, task, other);
+      }, "action-row"));
+    }
   }
   for (const item of kudosOpportunities(data, user.id).filter((entry) => entry.task.id === task.id)) {
     actions.append(button(`👏  Give ${store.nameFor(item.userId)} kudos`, () => { sheet.close(); openKudosSheet(store, item); }, "action-row"));
@@ -224,10 +344,13 @@ export function taskRow(store, task, { showMeta = true } = {}) {
   const assigned = data.assignments.filter((entry) => entry.task_id === task.id).map((entry) => entry.user_id);
   const mine = assigned.includes(user.id);
   const status = taskStatus(task, user.id, data.state.local_date, data.completions, data.voids);
-  const meta = mine ? taskLabel(store, task, status) : `${assigned.map(store.nameFor).join(" & ")}'s task`;
+  const owner = mine ? user.id : assigned[0];
+  const theirStatus = !mine && owner ? partnerStatus(store, task, owner) : null;
+  const meta = mine ? taskLabel(store, task, status)
+    : `${assigned.map(store.nameFor).join(" & ")}'s task${theirStatus ? ` · ${theirStatus.label}` : ""}${owner ? doneBySuffix(store, task, owner) : ""}`;
   const more = element("button", { type: "button", className: "icon-button",
     "aria-label": `More actions for ${task.title}`, onClick: () => openTaskActions(store, task) }, "⋯");
-  return element("article", { className: `task${status.completed ? " done" : ""}` },
+  return element("article", { className: `task${(theirStatus || status).completed ? " done" : ""}` },
     completionToggle(store, task, status),
     element("div", { className: "task-body" },
       element("strong", {}, task.title),
