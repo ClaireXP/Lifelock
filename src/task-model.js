@@ -127,27 +127,37 @@ export function currentCompletion(task, userId, localDate, completions) {
   return rows.find((entry) => entry.local_date === localDate) || null;
 }
 
-// Groups tasks for the Tasks tab. One-time tasks split into overdue, upcoming (by due day) and
-// archived (finished in the last 7 days, by the day they were finished); older finished ones are hidden.
-// A one-time task counts as finished once every owner in view has completed it.
+// Groups tasks for the Tasks tab. One-time tasks split into overdue and upcoming (by due day).
+// archived lists everything finished in the last 7 days (today included), by the day it was done:
+// a one-time task once every owner in view has completed it (it leaves the upcoming/overdue lists),
+// and each day a daily or weekly task was checked off (those also stay in their own sections).
+// Each archived item is { task, userId, times, recurring }; userId is null for one-time tasks.
 export function taskSections(tasks, { today, ownersFor, dateFor, completions }) {
   const sorted = (list) => list.sort(byTime);
-  const byDay = (entries, descending) => [...entries.reduce((map, [day, task]) => {
+  const byDay = (entries, descending, wrap) => [...entries.reduce((map, [day, item]) => {
     if (!map.has(day)) map.set(day, []);
-    map.get(day).push(task);
+    map.get(day).push(item);
     return map;
   }, new Map())].sort(([a], [b]) => (descending ? b.localeCompare(a) : a.localeCompare(b)))
-    .map(([day, list]) => ({ day, tasks: sorted(list) }));
+    .map(([day, list]) => wrap(day, list));
   const archiveFrom = addDaysIso(today, -6);
   const overdue = [];
   const upcoming = [];
   const archived = [];
-  for (const task of tasks.filter((item) => item.kind === "once")) {
+  for (const task of tasks) {
     const owners = ownersFor(task);
+    if (task.kind !== "once") {
+      for (const row of completions) {
+        if (row.task_id !== task.id || !row.completed || !owners.includes(row.user_id)) continue;
+        if (row.local_date < archiveFrom || row.local_date > dateFor(row.user_id)) continue;
+        archived.push([row.local_date, { task, userId: row.user_id, times: row.times || 1, recurring: true }]);
+      }
+      continue;
+    }
     const rows = owners.map((id) => currentCompletion(task, id, dateFor(id), completions));
     if (owners.length && rows.every((row) => row?.completed)) {
       const doneOn = rows.map((row) => row.local_date).sort().at(-1);
-      if (doneOn >= archiveFrom) archived.push([doneOn, task]);
+      if (doneOn >= archiveFrom) archived.push([doneOn, { task, userId: null, times: 1, recurring: false }]);
     } else if (task.due_date < today) overdue.push(task);
     else upcoming.push([task.due_date, task]);
   }
@@ -155,8 +165,10 @@ export function taskSections(tasks, { today, ownersFor, dateFor, completions }) 
     overdue: overdue.sort((a, b) => a.due_date.localeCompare(b.due_date) || byTime(a, b)),
     daily: sorted(tasks.filter((task) => task.kind === "daily")),
     weekly: sorted(tasks.filter(isWeeklyKind)),
-    upcoming: byDay(upcoming, false),
-    archived: byDay(archived, true),
+    upcoming: byDay(upcoming, false, (day, list) => ({ day, tasks: sorted(list) })),
+    archived: byDay(archived, true, (day, list) => ({ day,
+      items: list.sort((a, b) => Number(a.recurring) - Number(b.recurring) || byTime(a.task, b.task)
+        || String(a.task.title).localeCompare(String(b.task.title))) })),
   };
 }
 

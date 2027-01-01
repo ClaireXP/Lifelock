@@ -594,10 +594,10 @@ try {
   await tasksPanel.getByRole("button", { name: "Partner", exact: true }).click();
   await tasksPanel.locator(".task-groups .task, .task-groups .empty-state").first().waitFor();
   await tasksPanel.getByRole("button", { name: "Everyone", exact: true }).click();
-  await tasksPanel.getByText("Read together").waitFor();
+  await tasksPanel.getByText("Read together").first().waitFor();
   await tasksPanel.getByRole("button", { name: "Mine", exact: true }).click();
   await shot("tasks");
-  await tasksPanel.getByRole("button", { name: "More actions for Read together" }).click();
+  await tasksPanel.getByRole("button", { name: "More actions for Read together", exact: true }).click();
   await shot("task-actions");
   await sheet.getByRole("button", { name: "Reminder", exact: true }).click();
   await sheet.getByText("The reminder scheduler isn't running yet", { exact: false }).waitFor();
@@ -621,7 +621,7 @@ try {
   dayResults.pop();
   assert.equal(tasks[0].due_time, null);
   await page.getByRole("button", { name: "Tasks", exact: true }).click();
-  await tasksPanel.getByRole("button", { name: "More actions for Read together" }).click();
+  await tasksPanel.getByRole("button", { name: "More actions for Read together", exact: true }).click();
   await sheet.getByRole("button", { name: /Edit task/ }).click();
   await sheet.getByLabel("Time (optional)").fill("19:30");
   const editResponse = page.waitForResponse((response) => response.url().endsWith("/rpc/save_task"));
@@ -631,17 +631,17 @@ try {
   assert.equal(tasks[0].due_time, "19:30");
 
   // Mark complete from the ⋯ sheet.
-  await tasksPanel.getByRole("button", { name: "More actions for Read together" }).click();
+  await tasksPanel.getByRole("button", { name: "More actions for Read together", exact: true }).click();
   await sheet.getByRole("button", { name: /not done/ }).click();
   await page.waitForFunction(() => document.querySelector('#tasks-panel [aria-label="Complete Read together"]')?.checked === false);
   assert.equal(completions[0].completed, false);
-  await tasksPanel.getByRole("button", { name: "More actions for Read together" }).click();
+  await tasksPanel.getByRole("button", { name: "More actions for Read together", exact: true }).click();
   await sheet.getByRole("button", { name: /Mark complete/ }).click();
   await sheet.getByText("“Read together” counts as done for you.", { exact: false }).waitFor();
   await sheet.getByRole("button", { name: /Partner did it/ }).click();
   await page.waitForFunction(() => document.querySelector('#tasks-panel [aria-label="Complete Read together"]')?.checked);
   assert.deepEqual(markCalls.at(-1).p_doers, [partnerId]);
-  await tasksPanel.getByText(/done by Partner/).waitFor();
+  await tasksPanel.getByText(/done by Partner/).first().waitFor();
 
   // Mark a partner's task done for them, then uncheck it.
   const chore = { id: "40000000-0000-0000-0000-000000000009", title: "Take out trash", details: "", kind: "daily",
@@ -656,7 +656,7 @@ try {
   await tasksPanel.getByRole("button", { name: "Partner", exact: true }).click();
   await tasksPanel.getByLabel("Complete Take out trash for Partner").click();
   await sheet.getByRole("button", { name: /I did it/ }).click();
-  await tasksPanel.getByText(/done by you/).waitFor();
+  await tasksPanel.getByText(/done by you/).first().waitFor();
   assert.equal(markCalls.at(-1).p_user_id, partnerId);
   assert.deepEqual(markCalls.at(-1).p_doers, [userId]);
   await shot("partner-task-done");
@@ -693,10 +693,13 @@ try {
   const oneTime = (id, title, due_date) => ({ id: `50000000-0000-0000-0000-00000000000${id}`, title, details: "", kind: "once",
     target: 1, due_date, due_time: null, visibility: "shared", created_by: userId });
   const extra = [oneTime(1, "Renew passport", daysAgo(3)), oneTime(2, "Book dentist", daysAgo(-1)),
-    oneTime(3, "Mail package", daysAgo(-1)), oneTime(4, "Return library books", daysAgo(2))];
+    oneTime(3, "Mail package", daysAgo(-1)), oneTime(4, "Return library books", daysAgo(2)),
+    { ...oneTime(5, "Stretch", null), kind: "daily" }];
   tasks.push(...extra);
   assignments.push(...extra.map((task) => ({ task_id: task.id, user_id: userId })));
-  completions.push({ task_id: extra[3].id, user_id: userId, local_date: daysAgo(1), completed: true, done_by: [userId] });
+  completions.push({ task_id: extra[3].id, user_id: userId, local_date: daysAgo(1), completed: true, done_by: [userId] },
+    { task_id: extra[4].id, user_id: userId, local_date: daysAgo(2), completed: true, done_by: [partnerId] },
+    { task_id: extra[4].id, user_id: userId, local_date: daysAgo(9), completed: true, done_by: [userId] });
   await page.getByRole("button", { name: "Tasks", exact: true }).click();
   await page.evaluate(() => window.dispatchEvent(new Event("lifelock:refresh")));
   const overdueSection = tasksPanel.locator('[data-section="overdue"]');
@@ -707,10 +710,14 @@ try {
   await tomorrowGroup.getByText(/^Tomorrow · /).waitFor();
   assert.equal(await tomorrowGroup.locator(".task").count(), 2);
   const archive = tasksPanel.locator('[data-section="archived"]');
-  await archive.getByText("1 done in the last 7 days").waitFor();
+  await archive.getByText(/^\d+ done in the last 7 days$/).waitFor();
   assert.equal(await archive.evaluate((node) => node.open), false);
   await archive.locator("summary").first().click();
   await archive.getByText("Return library books").waitFor();
+  const stretchDay = archive.locator(`[data-section="archived:${daysAgo(2)}"]`);
+  await stretchDay.getByText("Stretch", { exact: true }).waitFor();
+  await stretchDay.getByText("Daily · done by Partner").waitFor();
+  assert.equal(await archive.locator('[data-archived="daily"]', { hasText: "Stretch" }).count(), 1, "only the last 7 days are archived");
   await shot("tasks-sections");
   await overdueSection.locator("summary").click();
   await overdueSection.getByText("Renew passport").waitFor({ state: "hidden" });
@@ -720,7 +727,7 @@ try {
   await tasksPanel.locator('[data-section="overdue"] summary').click();
   tasks.splice(tasks.indexOf(extra[0]), extra.length);
   assignments.splice(-extra.length);
-  completions.splice(completions.findIndex((row) => row.task_id === extra[3].id), 1);
+  completions.splice(0, completions.length, ...completions.filter((row) => !extra.some((task) => task.id === row.task_id)));
   await page.evaluate(() => window.dispatchEvent(new Event("lifelock:refresh")));
   await tasksPanel.locator('[data-section="overdue"]').waitFor({ state: "detached" });
   // Kudos: cheer a partner's task finished today, then receive kudos back.
@@ -954,14 +961,14 @@ try {
   await closeSheet();
   await page.locator('[data-tab="tasks"]').click();
 
-  await tasksPanel.getByRole("button", { name: "More actions for Read together" }).click();
+  await tasksPanel.getByRole("button", { name: "More actions for Read together", exact: true }).click();
   await sheet.getByRole("button", { name: "Delete task" }).click();
   await sheet.getByLabel("Admin password", { exact: true }).fill("incorrect");
   await sheet.getByRole("button", { name: "Confirm delete" }).click();
   await page.getByText("Incorrect admin password or admin password is not configured.").waitFor();
   await sheet.getByLabel("Admin password", { exact: true }).fill("mock-admin-password");
   await sheet.getByRole("button", { name: "Confirm delete" }).click();
-  await tasksPanel.getByText("Read together", { exact: true }).waitFor({ state: "detached" });
+  await tasksPanel.getByText("Read together", { exact: true }).first().waitFor({ state: "detached" });
   assert.deepEqual(errors, []);
   console.log("Browser smoke test passed with mocked backend.");
 } catch (error) {

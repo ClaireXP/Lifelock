@@ -458,7 +458,28 @@ export function mountTasks(container, store) {
     const rows = (items) => element("div", { className: "list-card" }, ...items.map((task) => taskRow(store, task)));
     const dayTitle = (day) => `${relativeDays(day, data.state.local_date)} · ${new Date(`${day}T12:00:00`)
       .toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" })}`;
-    const count = (groups) => groups.reduce((sum, group) => sum + group.tasks.length, 0);
+    const count = (groups) => groups.reduce((sum, group) => sum + (group.tasks || group.items).length, 0);
+    // One-time tasks keep their normal row (uncheck to bring one back); daily/weekly entries are a read-only log.
+    const archiveRows = (day, items) => element("div", { className: "list-card" }, ...items.map((item) => {
+      if (!item.recurring) return taskRow(store, item.task);
+      const doneRow = data.completions.find((entry) => entry.task_id === item.task.id && entry.user_id === item.userId
+        && entry.completed && entry.local_date === day);
+      const who = filter === "all" || item.userId !== owner ? store.nameFor(item.userId) : "";
+      const meta = [KIND_LABELS[item.task.kind], who ? `${who}'s task` : "",
+        item.times > 1 ? `×${item.times}` : ""].filter(Boolean).join(" · ")
+        + (doneRow ? doneBySuffixFor(doneRow, item.userId) : "");
+      return element("article", { className: "task done", "data-archived": item.task.kind },
+        element("span", { className: "done-mark", "aria-hidden": "true" }, "✓"),
+        element("div", { className: "task-body" },
+          element("strong", {}, item.task.title),
+          element("span", { className: "muted small" }, meta)),
+        element("button", { type: "button", className: "icon-button",
+          "aria-label": `More actions for ${item.task.title}, done ${dayTitle(day)}`, onClick: () => openTaskActions(store, item.task) }, "⋯"));
+    }));
+    const doneBySuffixFor = (row, ownerId) => {
+      const label = doneByLabel(row, ownerId, store.nameFor);
+      return label ? ` · ${label}` : "";
+    };
     list.replaceChildren(...[
       sections.overdue.length ? collapsible("overdue", "⚠️ Overdue", `${sections.overdue.length}`, [rows(sections.overdue)], " overdue") : null,
       sections.daily.length ? collapsible("daily", "Daily", `${sections.daily.length}`, [rows(sections.daily)]) : null,
@@ -466,7 +487,7 @@ export function mountTasks(container, store) {
       sections.upcoming.length ? collapsible("once", "One-time", `${count(sections.upcoming)}`,
         sections.upcoming.map(({ day, tasks }) => collapsible(`once:${day}`, dayTitle(day), `${tasks.length}`, [rows(tasks)], " subgroup"))) : null,
       sections.archived.length ? collapsible("archived", "✅ Archived", `${count(sections.archived)} done in the last 7 days`,
-        sections.archived.map(({ day, tasks }) => collapsible(`archived:${day}`, `Finished ${dayTitle(day)}`, `${tasks.length}`, [rows(tasks)], " subgroup")),
+        sections.archived.map(({ day, items }) => collapsible(`archived:${day}`, `Finished ${dayTitle(day)}`, `${items.length}`, [archiveRows(day, items)], " subgroup")),
         " archived", false) : null,
     ].filter(Boolean));
   }

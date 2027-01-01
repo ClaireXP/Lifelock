@@ -199,6 +199,7 @@ dialog.sheet::backdrop { background: rgba(0, 0, 0, .55); }
 .collapsible > * + * { margin-top: 8px; }
 .collapsible.overdue > summary .group-title { color: var(--bad); }
 .collapsible.archived .task { opacity: .75; }
+.done-mark { flex: none; width: 26px; height: 26px; display: grid; place-items: center; border-radius: 50%; background: var(--good); color: #0d1117; font-weight: 700; font-size: .85rem; }
 .task { display: flex; gap: 12px; align-items: center; padding: 12px 10px 12px 14px; }
 .task-body { flex: 1; min-width: 0; display: grid; gap: 2px; }
 .task-body strong { overflow-wrap: anywhere; font-weight: 600; }

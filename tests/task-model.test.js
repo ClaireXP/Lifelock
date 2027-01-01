@@ -77,12 +77,19 @@ test("taskSections splits one-time tasks into overdue, upcoming days and a 7-day
     { task_id: "doneRecent", user_id: "a", local_date: "2026-05-09", completed: true },
     { task_id: "doneOld", user_id: "a", local_date: "2026-05-02", completed: true },
     { task_id: "half", user_id: "a", local_date: "2026-05-09", completed: true },
+    { task_id: "d", user_id: "a", local_date: "2026-05-10", completed: true },
+    { task_id: "d", user_id: "a", local_date: "2026-05-09", completed: false },
+    { task_id: "d", user_id: "a", local_date: "2026-05-03", completed: true },
+    { task_id: "d", user_id: "b", local_date: "2026-05-09", completed: true },
+    { task_id: "w", user_id: "a", local_date: "2026-05-09", completed: true, times: 2 },
   ];
   const sections = taskSections(tasks, { today: "2026-05-10", completions, dateFor: () => "2026-05-10",
     ownersFor: (task) => (task.id === "half" ? ["a", "b"] : ["a"]) });
   assert.deepEqual(sections.overdue.map((task) => task.id), ["late", "half"]);
   assert.deepEqual(sections.upcoming.map(({ day, tasks: list }) => [day, list.map((task) => task.id)]),
     [["2026-05-10", ["today1", "today2"]], ["2026-05-12", ["later"]]]);
-  assert.deepEqual(sections.archived.map(({ day, tasks: list }) => [day, list.map((task) => task.id)]), [["2026-05-09", ["doneRecent"]]]);
+  // Daily and weekly check-offs from the last 7 days are archived too (not unchecked ones, older ones, or other owners').
+  assert.deepEqual(sections.archived.map(({ day, items }) => [day, items.map((item) => `${item.task.id}${item.times > 1 ? `x${item.times}` : ""}`)]),
+    [["2026-05-10", ["d"]], ["2026-05-09", ["doneRecent", "wx2"]]]);
   assert.deepEqual([sections.daily.map((task) => task.id), sections.weekly.map((task) => task.id)], [["d"], ["w"]]);
 });
