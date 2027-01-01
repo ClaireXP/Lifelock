@@ -28,7 +28,7 @@ async function setup() {
     insert into auth.users(id) values ('${a}'), ('${b}');
     create table public.profiles(id uuid primary key, timezone text not null);
     create table public.tasks(id uuid primary key, title text not null, kind text not null,
-      target integer not null default 1, due_date date, deleted_at timestamptz);
+      target integer not null default 1, due_date date, due_time time, deleted_at timestamptz);
     create table public.task_assignments(task_id uuid, user_id uuid, primary key(task_id,user_id));
     create table public.completions(task_id uuid, user_id uuid, local_date date, completed boolean,
       primary key(task_id,user_id,local_date));
@@ -108,6 +108,7 @@ test("reconciliation derives assignments, deadlines, DST, source settings and ca
   const once = "22222222-2222-4222-8222-222222222222";
   const weekly = "33333333-3333-4333-8333-333333333333";
   const deleted = "44444444-4444-4444-8444-444444444444";
+  const timedTask = "77777777-7777-4777-8777-777777777777";
   const tick = "select push_private.reconcile('2026-03-07T12:00:00Z')";
   try {
     await db.exec(`
@@ -115,6 +116,9 @@ test("reconciliation derives assignments, deadlines, DST, source settings and ca
       insert into public.tasks(id,title,kind,target,due_date,deleted_at) values
         ('${daily}','Daily','daily',1,null,null), ('${once}','Once','once',1,'2026-03-08',null),
         ('${weekly}','Weekly','x_per_week',2,null,null), ('${deleted}','Deleted','daily',1,null,now());
+      insert into public.tasks(id,title,kind,target,due_date,due_time) values
+        ('${timedTask}','Dentist','once',1,'2026-03-08','09:30');
+      insert into public.task_assignments values ('${timedTask}','${a}');
       insert into public.task_assignments values
         ('${daily}','${a}'), ('${daily}','${b}'), ('${once}','${a}'),
         ('${weekly}','${a}'), ('${weekly}','${b}'), ('${deleted}','${a}');
@@ -146,6 +150,13 @@ test("reconciliation derives assignments, deadlines, DST, source settings and ca
     rows = await items(`task:${weekly}`);
     assert.equal(find(rows, a, "2026-03-08"), undefined, "met weekly target is suppressed");
     assert.ok(find(rows, b, "2026-03-08"), "unmet weekly target is due Sunday");
+    rows = await items(`task:${timedTask}`);
+    assert.equal(rows.length, 1);
+    assert.equal(rows[0].occurs_at.toISOString(), "2026-03-08T16:30:00.000Z", "timed task is due at its local time (PDT)");
+    await db.exec(`update public.tasks set due_time = '18:00' where id = '${timedTask}'; ${tick};`);
+    assert.equal((await items(`task:${timedTask}`))[0].occurs_at.toISOString(), "2026-03-09T01:00:00.000Z", "changing the time reschedules");
+    await db.exec(`update public.tasks set due_time = null where id = '${timedTask}'; ${tick};`);
+    assert.equal((await items(`task:${timedTask}`))[0].occurs_at.toISOString(), "2026-03-09T06:59:59.000Z", "no time falls back to end of day");
 
     const source = (await db.query("select source_key from public.push_sources where event_id='all-day'")).rows[0].source_key;
     rows = await items(source);
@@ -236,6 +247,34 @@ test("a completion after reconciliation is rechecked before a leased send", asyn
   }
 });
 
+test("tasks with a time use the timed-task default lead; others use the end-of-day default", async () => {
+  const db = await setup();
+  const plain = "88888888-8888-4888-8888-888888888888";
+  const timed = "99999999-9999-4999-8999-999999999999";
+  try {
+    await db.exec(`
+      insert into public.profiles values ('${a}','UTC');
+      insert into public.tasks(id,title,kind,due_time) values ('${plain}','Plain','daily',null), ('${timed}','Timed','daily','23:59');
+      insert into public.task_assignments values ('${plain}','${a}'), ('${timed}','${a}');
+      insert into public.push_preferences(user_id,enabled,task_lead_minutes,timed_task_lead_minutes) values ('${a}',true,0,10080);
+      insert into public.push_devices(user_id,endpoint,p256dh,auth_key)
+        values ('${a}','https://fcm.googleapis.com/lead',repeat('A',87),repeat('B',22));
+      select push_private.reconcile();
+    `);
+    const claimedSources = async () => {
+      await db.query("select * from public.push_claim(100)");
+      return (await db.query(`select distinct p.source_key from push_private.deliveries d
+        join push_private.projections p using(item_key) order by 1`)).rows.map((r) => r.source_key);
+    };
+    assert.deepEqual(await claimedSources(), [`task:${timed}`]);
+    await db.exec(`delete from push_private.deliveries;
+      update public.push_preferences set task_lead_minutes = 10080, timed_task_lead_minutes = 0;`);
+    assert.deepEqual(await claimedSources(), [`task:${plain}`]);
+  } finally {
+    await db.close();
+  }
+});
+
 test("adapter works with the real core and calendar schemas and their RLS", async () => {
   const db = new PGlite({ extensions: { pgcrypto } });
   const task = "66666666-6666-4666-8666-666666666666";
@@ -251,6 +290,7 @@ test("adapter works with the real core and calendar schemas and their RLS", asyn
       grant usage on schema auth to authenticated;
     `);
     await db.exec(await readFile(new URL("../migrations/20260101000000_lifelock_core.sql", import.meta.url), "utf8"));
+    await db.exec(await readFile(new URL("../migrations/20260101000006_lifelock_task_times.sql", import.meta.url), "utf8"));
     await db.exec(await readFile(new URL("../calendar/calendar.sql", import.meta.url), "utf8"));
     await db.exec(await readFile(new URL("./schema.sql", import.meta.url), "utf8"));
     await db.exec(`

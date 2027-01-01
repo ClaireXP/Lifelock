@@ -174,10 +174,12 @@ dialog.sheet::backdrop { background: rgba(0, 0, 0, .55); }
 .task-body strong { overflow-wrap: anywhere; font-weight: 600; }
 .link-body { border: 0; background: none; text-align: left; padding: 0; }
 .task.done .task-body strong { color: var(--muted); text-decoration: line-through; text-decoration-color: rgba(255, 255, 255, .3); }
-.check { appearance: none; -webkit-appearance: none; width: 26px; height: 26px; border-radius: 50%; border: 2px solid #4a5263; background: none; flex: none; display: grid; place-items: center; margin: 0; padding: 0; transition: background .15s, border-color .15s; }
-.check:checked { background: var(--good); border-color: var(--good); }
-.check:checked::after { content: "✓"; color: #0f1218; font-weight: 800; font-size: .9rem; }
-.check:disabled { opacity: .4; }
+input.check { appearance: none; -webkit-appearance: none; width: 26px; min-width: 26px; height: 26px; cursor: pointer; border-radius: 50%; border: 2px solid #4a5263; background: none; flex: none; display: grid; place-items: center; margin: 0; padding: 0; transition: background .15s, border-color .15s; }
+input.check:checked { background: var(--good); border-color: var(--good); }
+input.check:checked::after { content: "✓"; color: #0f1218; font-weight: 800; font-size: .9rem; }
+input.check:disabled { opacity: .4; cursor: default; }
+input.check:not(:disabled):not(:checked) { border-color: #8a93a6; }
+@media (hover: hover) { input.check:not(:disabled):not(:checked):hover { border-color: var(--good); } }
 .reminder-control { width: 100%; }
 .reminder-control > .button { width: 100%; }
 .reminder-panel .formbox { margin-top: 8px; }
@@ -465,3 +467,12 @@ dialog.sheet.page { max-height: 94vh; height: 94vh; }
 .filter-chip.timed[aria-pressed="true"] { background: color-mix(in srgb, #ff9f43 22%, transparent); border-color: #ff9f43; color: #ffb86b; }
 .filter-summary { display: flex; align-items: center; justify-content: space-between; }
 .versus-row.unscored { opacity: .7; }
+
+/* Task times */
+.field { display: grid; gap: 4px; }
+.field-foot { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.field-foot .link-button { padding: 0; }
+.tg-event.tg-task { background: var(--surface-2); border-left: 3px dashed var(--muted); }
+.tg-event.tg-task.done { opacity: .55; }
+.tg-event.tg-task.done strong { text-decoration: line-through; }
+.task-time { font-variant-numeric: tabular-nums; color: var(--accent); font-weight: 650; }

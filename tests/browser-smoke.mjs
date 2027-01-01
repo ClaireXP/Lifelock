@@ -153,9 +153,13 @@ try {
     else if (name === "my_state") data = { ...profile, level: 1, local_date: today, caught_up: true };
     else if (name === "save_task") {
       const body = request.postDataJSON();
-      tasks.push({ id: taskId, title: body.p_title, details: body.p_details, kind: body.p_kind,
-        target: body.p_target, due_date: body.p_due_date, visibility: body.p_visibility, created_by: userId });
-      assignments.push(...body.p_assignees.map((id) => ({ task_id: taskId, user_id: id })));
+      const saved = { id: taskId, title: body.p_title, details: body.p_details, kind: body.p_kind, target: body.p_target,
+        due_date: body.p_due_date, due_time: body.p_due_time, visibility: body.p_visibility, created_by: userId };
+      if (body.p_task_id) tasks.splice(tasks.findIndex((task) => task.id === body.p_task_id), 1, saved);
+      else {
+        tasks.push(saved);
+        assignments.push(...body.p_assignees.map((id) => ({ task_id: taskId, user_id: id })));
+      }
       data = [tasks[0]];
     } else if (name === "set_completion") {
       const body = request.postDataJSON();
@@ -478,17 +482,27 @@ try {
   await tasksPanel.getByRole("button", { name: "More actions for Read together" }).click();
   await shot("task-actions");
   await sheet.getByRole("button", { name: "Reminder", exact: true }).click();
-  await sheet.getByLabel("Minutes before reminder").fill("1440");
+  await sheet.getByLabel("Reminder time").fill("20:00");
   const reminderResponse = page.waitForResponse((response) =>
     response.url().includes("/push_source_settings") && response.request().method() === "POST");
   await sheet.getByRole("button", { name: "Save reminder" }).click();
   await reminderResponse;
-  assert.equal(reminderSettings[0].lead_minutes, 1440);
+  assert.equal(reminderSettings[0].lead_minutes, 240);
   await closeSheet();
   await page.getByRole("button", { name: "Home", exact: true }).click();
   await page.locator("#home-panel").getByText("Read together", { exact: true }).waitFor();
   await page.getByText("All done for today. So proud of you!").waitFor();
   await shot("home");
+  assert.equal(tasks[0].due_time, null);
+  await page.getByRole("button", { name: "Tasks", exact: true }).click();
+  await tasksPanel.getByRole("button", { name: "More actions for Read together" }).click();
+  await sheet.getByRole("button", { name: /Edit task/ }).click();
+  await sheet.getByLabel("Time (optional)").fill("19:30");
+  const editResponse = page.waitForResponse((response) => response.url().endsWith("/rpc/save_task"));
+  await sheet.getByRole("button", { name: "Save changes" }).click();
+  await editResponse;
+  assert.equal(tasks.length, 1);
+  assert.equal(tasks[0].due_time, "19:30");
 
   const shopPanel = page.locator("#shop-panel");
   await page.getByRole("button", { name: "Shop", exact: true }).click();
@@ -568,6 +582,7 @@ try {
   await calendarPanel.getByRole("button", { name: "Day", exact: true }).click();
   await calendarPanel.getByText("Schedule", { exact: true }).waitFor();
   await calendarPanel.locator(".tg-event", { hasText: "Holiday party" }).waitFor();
+  await calendarPanel.locator(".tg-task", { hasText: "Read together" }).waitFor();
   await shot("calendar-day");
   await calendarPanel.getByRole("button", { name: "List", exact: true }).click();
   const birthdayRow = calendarPanel.locator(".event-row", { hasText: "Friend's birthday" });
@@ -613,13 +628,15 @@ try {
   assert.equal(await page.evaluate(() => localStorage.getItem("lifelock:accent")), "#ff6b9a");
   await sheet.getByText("Reminder timing").click();
   await sheet.getByLabel("Enable reminders for my account").check();
-  await sheet.getByLabel("Default task reminder (minutes before)").fill("120");
+  await sheet.getByLabel("Reminder time for tasks without a time").fill("22:00");
+  await sheet.getByLabel("Tasks with a time: minutes before").fill("45");
   const preferenceResponse = page.waitForResponse((response) =>
     response.url().includes("/push_preferences") && response.request().method() === "POST");
   await sheet.getByRole("button", { name: "Save reminder settings" }).click();
   await preferenceResponse;
   assert.equal(notificationPreferences.enabled, true);
   assert.equal(notificationPreferences.task_lead_minutes, 120);
+  assert.equal(notificationPreferences.timed_task_lead_minutes, 45);
   await sheet.getByLabel("Weight (lb)").fill("150");
   await sheet.getByLabel("Feet").fill("5");
   await sheet.getByLabel("Inches").fill("6");

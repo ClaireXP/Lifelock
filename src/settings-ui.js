@@ -4,27 +4,40 @@ import { registerPushDevice, unregisterPushDevice } from "./push.js";
 import { calendarSettingsCard } from "./calendar-settings-ui.js";
 import { goalSettingsCard } from "./goals-ui.js";
 import { waterSettingsCard } from "./water-ui.js";
+import { clockLabel, clockValueToLead, leadToClockValue } from "./task-model.js";
 
 export function mountSettings(container, store, calendarSync) {
   const { supabase, user, notify } = store;
   let disposed = false;
-  let preferences = { user_id: user.id, enabled: false, task_lead_minutes: 60, calendar_lead_minutes: 15 };
+  let preferences = { user_id: user.id, enabled: false, task_lead_minutes: 60, timed_task_lead_minutes: 30, calendar_lead_minutes: 15 };
   const notificationEnabled = element("input", { type: "checkbox" });
-  const taskLead = element("input", { type: "number", min: 0, max: 10080, step: 1, value: 60 });
+  const taskAt = element("input", { type: "time", step: 300, value: "23:00", "aria-label": "Reminder time for tasks without a time" });
+  const taskAtHint = element("span", { className: "muted small" });
+  const timedLead = element("input", { type: "number", min: 0, max: 10080, step: 1, value: 30 });
   const calendarLead = element("input", { type: "number", min: 0, max: 10080, step: 1, value: 15 });
   const notificationStatus = element("p", { className: "muted small", role: "status" }, "Loading notification settings…");
 
+  function showTaskAt() {
+    const lead = preferences.task_lead_minutes;
+    taskAt.value = leadToClockValue(lead);
+    taskAtHint.textContent = taskAt.value ? `Due at 11:59 PM, so you'll be reminded at ${clockLabel(taskAt.value)}.`
+      : `Currently ${lead} minutes before the end of the day. Pick a time to change it.`;
+  }
   async function savePreferences(enabled = notificationEnabled.checked) {
-    const taskMinutes = Number(taskLead.value);
+    // A blank clock keeps a stored lead that can't be shown as a time of day (e.g. 2 days before).
+    const taskMinutes = taskAt.value ? clockValueToLead(taskAt.value) : preferences.task_lead_minutes;
+    const timedMinutes = Number(timedLead.value);
     const calendarMinutes = Number(calendarLead.value);
-    if (!taskLead.value || !calendarLead.value || !Number.isInteger(taskMinutes) || !Number.isInteger(calendarMinutes)
-      || taskMinutes < 0 || taskMinutes > 10080 || calendarMinutes < 0 || calendarMinutes > 10080) {
-      throw new Error("Reminder times must be whole minutes between 0 and 10080.");
+    const valid = (minutes) => Number.isInteger(minutes) && minutes >= 0 && minutes <= 10080;
+    if (!timedLead.value || !calendarLead.value || !valid(taskMinutes) || !valid(timedMinutes) || !valid(calendarMinutes)) {
+      throw new Error("Pick a reminder time, and use whole minutes between 0 and 10080.");
     }
-    const next = { user_id: user.id, enabled, task_lead_minutes: taskMinutes, calendar_lead_minutes: calendarMinutes };
+    const next = { user_id: user.id, enabled, task_lead_minutes: taskMinutes, timed_task_lead_minutes: timedMinutes,
+      calendar_lead_minutes: calendarMinutes };
     const { error } = await supabase.from("push_preferences").upsert(next);
     if (error) throw error;
     preferences = next;
+    showTaskAt();
     notificationEnabled.checked = enabled;
     notificationStatus.textContent = enabled ? "Reminders are enabled for your account." : "Reminders are disabled for your account.";
   }
@@ -89,8 +102,10 @@ export function mountSettings(container, store, calendarSync) {
     element("details", { className: "more" }, element("summary", {}, "Reminder timing"),
       element("div", { className: "stack" },
         element("label", { className: "checkbox-label" }, notificationEnabled, "Enable reminders for my account"),
-        element("label", {}, "Default task reminder (minutes before)", taskLead),
-        element("label", {}, "Default calendar reminder (minutes before)", calendarLead),
+        element("label", {}, "Tasks without a time: remind me at", taskAt, taskAtHint),
+        element("label", {}, "Tasks with a time: minutes before", timedLead),
+        element("label", {}, "Calendar events: minutes before", calendarLead),
+        element("p", { className: "muted small" }, "You can override these on any task or event with its Reminder button."),
         button("Save reminder settings", async () => {
           try { await savePreferences(); notify("Reminder settings saved."); }
           catch (error) { notify(errorMessage(error), true); }
@@ -141,7 +156,8 @@ export function mountSettings(container, store, calendarSync) {
     }
     preferences = data || preferences;
     notificationEnabled.checked = preferences.enabled;
-    taskLead.value = String(preferences.task_lead_minutes);
+    timedLead.value = String(preferences.timed_task_lead_minutes ?? 30);
+    showTaskAt();
     calendarLead.value = String(preferences.calendar_lead_minutes);
     notificationStatus.textContent = preferences.enabled ? "Reminders are enabled for your account." : "Reminders are disabled for your account.";
   });

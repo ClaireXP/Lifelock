@@ -1,4 +1,4 @@
-import { getPendingRequest, taskStatus } from "./task-model.js";
+import { byTime, clockLabel, getPendingRequest, taskStatus } from "./task-model.js";
 import { button, element, errorMessage } from "./ui.js";
 import { reminderControl } from "./reminder-ui.js";
 import { confirmSheet, createSheet } from "./sheet.js";
@@ -36,9 +36,17 @@ export function openTaskForm(store, task = null, defaults = {}) {
     element("option", { value }, label)));
   const target = element("input", { type: "number", min: 2, max: 7, step: 1, value: 3 });
   const dueDate = element("input", { type: "date", value: data.state?.local_date || "" });
+  const dueTime = element("input", { type: "time", step: 300, "aria-label": "Time (optional)" });
+  const clearTime = element("button", { type: "button", className: "link-button", onClick: () => { dueTime.value = ""; syncClear(); } }, "Clear");
+  const syncClear = () => { clearTime.hidden = !dueTime.value; };
+  dueTime.addEventListener("input", syncClear);
   const ownerOnly = element("input", { type: "checkbox" });
   const targetLabel = element("label", {}, "Times per week", target);
   const dateLabel = element("label", {}, "Due date", dueDate);
+  const timeLabel = element("div", { className: "field" },
+    element("label", {}, "Time (optional)", dueTime),
+    element("div", { className: "field-foot" },
+      element("span", { className: "muted tiny" }, "Reminds you before this time and shows it on your calendar."), clearTime));
   const selected = task
     ? data.assignments.filter((entry) => entry.task_id === task.id).map((entry) => entry.user_id)
     : [user.id];
@@ -54,25 +62,33 @@ export function openTaskForm(store, task = null, defaults = {}) {
     title.value = task.title;
     details.value = task.details;
     kind.value = task.kind;
-    target.value = String(task.target);
+    target.value = String(task.kind === "x_per_week" ? task.target : 3);
     dueDate.value = task.due_date || "";
+    dueTime.value = task.due_time ? task.due_time.slice(0, 5) : "";
     ownerOnly.checked = task.visibility === "owner";
   } else {
     if (defaults.kind) kind.value = defaults.kind;
     if (defaults.dueDate) dueDate.value = defaults.dueDate;
+    if (defaults.dueTime) dueTime.value = defaults.dueTime;
   }
   const update = () => {
     targetLabel.hidden = kind.value !== "x_per_week";
     dateLabel.hidden = kind.value !== "once";
+    timeLabel.hidden = kind.value !== "once" && kind.value !== "daily";
     target.required = kind.value === "x_per_week";
     dueDate.required = kind.value === "once";
+    // Hidden fields must not block submit (daily tasks are stored with target 1, below the weekly minimum).
+    target.disabled = kind.value !== "x_per_week";
+    dueDate.disabled = kind.value !== "once";
+    dueTime.disabled = timeLabel.hidden;
+    syncClear();
   };
   kind.addEventListener("change", update);
   update();
   const submit = element("button", { className: "button", type: "submit" }, task ? "Save changes" : "Add task");
   const form = element("form", { className: "stack" },
     element("label", {}, "Title", title),
-    element("label", {}, "Repeats", kind), targetLabel, dateLabel,
+    element("label", {}, "Repeats", kind), targetLabel, dateLabel, timeLabel,
     element("fieldset", {}, element("legend", {}, "Who's doing it?"), assignees),
     element("details", { className: "more" }, element("summary", {}, "More options"),
       element("div", { className: "stack" },
@@ -94,6 +110,7 @@ export function openTaskForm(store, task = null, defaults = {}) {
         p_due_date: kind.value === "once" ? dueDate.value : null,
         p_visibility: ownerOnly.checked ? "owner" : "shared",
         p_assignees: chosen,
+        p_due_time: (kind.value === "once" || kind.value === "daily") && dueTime.value ? dueTime.value : null,
       });
       if (error) throw error;
       notify(task ? "Task updated." : "Task added.");
@@ -173,9 +190,9 @@ export function openTaskActions(store, task) {
   actions.append(deleteButton);
   sheet.body.append(...[
     element("p", { className: "muted small" },
-      `${KIND_LABELS[task.kind]}${task.kind === "x_per_week" ? ` (${task.target}×)` : ""} · ${assigned.map(store.nameFor).join(" & ")}${task.visibility === "owner" ? " · only the creator can edit" : ""}`),
+      `${KIND_LABELS[task.kind]}${task.kind === "x_per_week" ? ` (${task.target}×)` : ""}${task.due_time ? ` · ${clockLabel(task.due_time)}` : ""} · ${assigned.map(store.nameFor).join(" & ")}${task.visibility === "owner" ? " · only the creator can edit" : ""}`),
     task.details ? element("p", { className: "task-notes" }, task.details) : null,
-    mine ? reminderControl(supabase, user.id, { kind: "task", taskId: task.id }, notify) : null,
+    mine ? reminderControl(supabase, user.id, { kind: "task", taskId: task.id, dueTime: task.due_time }, notify) : null,
     actions].filter(Boolean));
   sheet.open();
 }
@@ -231,7 +248,8 @@ export function mountTasks(container, store) {
     list.replaceChildren(...groups.map(([label, test]) => {
       const items = visible.filter(test);
       if (!items.length) return null;
-      if (label === "One-time") items.sort((a, b) => a.due_date.localeCompare(b.due_date));
+      if (label === "One-time") items.sort((a, b) => a.due_date.localeCompare(b.due_date) || byTime(a, b));
+      else items.sort(byTime);
       return element("section", { className: "group" },
         element("h3", { className: "group-title" }, label),
         element("div", { className: "list-card" }, ...items.map((task) => taskRow(store, task))));

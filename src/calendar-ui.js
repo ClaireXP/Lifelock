@@ -163,7 +163,8 @@ export function mountCalendar(container, store, calendarSync, { openSettings }) 
   }
 
   function taskPill(item) {
-    return element("span", { className: `ev-pill task-pill${item.done ? " done" : ""}` }, item.done ? "✓ " : "○ ", item.title);
+    return element("span", { className: `ev-pill task-pill${item.done ? " done" : ""}` },
+      item.done ? "✓ " : "○ ", item.time != null ? `${formatClock(item.time)} ` : "", item.title);
   }
 
   function eventPill(event, interactive = false) {
@@ -227,7 +228,8 @@ export function mountCalendar(container, store, calendarSync, { openSettings }) 
           element("span", { className: "muted small" }, taskLabel(store, item.task, status))));
     }
     const icon = item.voided ? "🛡️" : item.done ? "✅" : item.task ? "○" : "✖️";
-    const meta = item.voided ? "Voided" : item.kind === "daily" ? "Daily" : item.kind === "once" ? "One-time"
+    const at = item.time != null ? ` · ${formatClock(item.time)}` : "";
+    const meta = item.voided ? "Voided" : item.kind === "daily" ? `Daily${at}` : item.kind === "once" ? `One-time${at}`
       : `${item.count ?? 0}/${item.target} this week · due Sunday`;
     return element(item.task ? "button" : "div", {
       className: `task static-task${item.done ? " done" : ""}`, type: item.task ? "button" : null,
@@ -253,7 +255,10 @@ export function mountCalendar(container, store, calendarSync, { openSettings }) 
     const all = events();
     const now = new Date();
     const columns = days.map((day) => {
-      const timed = eventsOn(all, day).filter((event) => !isAllDay(event)).map((event) => ({ ...segmentOn(event, day), event }));
+      const timed = [
+        ...eventsOn(all, day).filter((event) => !isAllDay(event)).map((event) => ({ ...segmentOn(event, day), event })),
+        ...tasksFor(day).filter((item) => item.time != null).map((item) => ({ start: item.time, end: Math.min(1440, item.time + 30), item })),
+      ];
       const column = element("div", { className: `tg-col${day === today() ? " today" : ""}` });
       column.addEventListener("click", (clickEvent) => {
         if (clickEvent.target !== column || day < today()) return;
@@ -261,13 +266,19 @@ export function mountCalendar(container, store, calendarSync, { openSettings }) 
       });
       for (const slot of layoutTimed(timed)) {
         const height = Math.max(20, ((slot.end - slot.start) / 60) * HOUR_PX - 2);
-        const block = element("button", { type: "button", className: `tg-event${height < 36 ? " short" : ""}`,
-          onClick: () => openEvent(slot.event) },
-        element("strong", {}, displayTitle(slot.event)),
-        height >= 36 ? element("span", {}, eventTimeText(slot.event)) : null);
+        const block = slot.item
+          ? element("button", { type: "button", className: `tg-event tg-task${slot.item.done ? " done" : ""}${height < 36 ? " short" : ""}`,
+            "aria-label": `Task: ${slot.item.title} at ${formatClock(slot.item.time)}${slot.item.done ? ", done" : ""}`,
+            onClick: () => { if (slot.item.task) openTaskActions(store, slot.item.task); } },
+          element("strong", {}, `${slot.item.done ? "✓" : "○"} ${slot.item.title}`),
+          height >= 36 ? element("span", {}, formatClock(slot.item.time)) : null)
+          : element("button", { type: "button", className: `tg-event${height < 36 ? " short" : ""}`,
+            onClick: () => openEvent(slot.event) },
+          element("strong", {}, displayTitle(slot.event)),
+          height >= 36 ? element("span", {}, eventTimeText(slot.event)) : null);
         block.style.cssText = `top:${(slot.start / 60) * HOUR_PX}px;height:${height}px;`
           + `left:calc(${(slot.column / slot.columns) * 100}% + 1px);width:calc(${100 / slot.columns}% - 2px)`;
-        block.style.setProperty("--ev", colorFor(slot.event));
+        if (slot.event) block.style.setProperty("--ev", colorFor(slot.event));
         column.append(block);
       }
       if (day === localDay(now)) {
@@ -294,7 +305,7 @@ export function mountCalendar(container, store, calendarSync, { openSettings }) 
     const all = events();
     const cells = days.map((day) => element("div", { className: "allday-cell" },
       ...eventsOn(all, day).filter(isAllDay).map((event) => eventPill(event, true)),
-      ...tasksFor(day).filter((item) => item.kind !== "daily").map(taskPill)));
+      ...tasksFor(day).filter((item) => item.kind !== "daily" && item.time == null).map(taskPill)));
     if (!cells.some((cell) => cell.childElementCount)) return null;
     const lane = element("div", { className: "allday-cells" }, ...cells);
     lane.style.gridTemplateColumns = `repeat(${days.length}, minmax(0, 1fr))`;

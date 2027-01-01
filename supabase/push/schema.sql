@@ -10,6 +10,9 @@ create table if not exists public.push_preferences (
   task_lead_minutes integer not null default 60 check (task_lead_minutes between 0 and 10080),
   calendar_lead_minutes integer not null default 15 check (calendar_lead_minutes between 0 and 10080)
 );
+-- task_lead_minutes applies to tasks due at the end of their day; this one to tasks with a time.
+alter table public.push_preferences add column if not exists timed_task_lead_minutes integer not null default 30
+  check (timed_task_lead_minutes between 0 and 10080);
 
 create table if not exists public.push_items (
   item_key text primary key check (length(item_key) between 1 and 200),
@@ -203,7 +206,7 @@ create or replace function push_private.source_eligible(
           on a.task_id = t.id and a.user_id = p_user
         where t.id = s.task_id and t.deleted_at is null and t.title = p_title
           and p_day is not null
-          and ((p_day + 1)::timestamp - interval '1 second') at time zone p.timezone = p_when
+          and coalesce(p_day + t.due_time, (p_day + 1)::timestamp - interval '1 second') at time zone p.timezone = p_when
           and not exists (select 1 from public.task_voids v
             where v.task_id = t.id and v.user_id = p_user and v.local_date = p_day)
           and (
@@ -267,10 +270,10 @@ begin
   join public.profiles p on p.id = a.user_id
   join public.push_sources s on s.task_id = t.id
   cross join lateral (
-    select ((p_now at time zone p.timezone)::date + n) as day,
-      ((((p_now at time zone p.timezone)::date + n + 1)::timestamp - interval '1 second')
-        at time zone p.timezone) as deadline
-    from generate_series(0, 9) n
+    -- A task with a time is due at that local time; otherwise at the end of its day.
+    select day, coalesce(day + t.due_time, (day + 1)::timestamp - interval '1 second')
+        at time zone p.timezone as deadline
+    from (select (p_now at time zone p.timezone)::date + n as day from generate_series(0, 9) n) days
   ) d
   where t.deleted_at is null and d.deadline >= p_now - interval '24 hours'
     and (t.kind = 'daily' or (t.kind = 'once' and t.due_date = d.day)
@@ -353,11 +356,13 @@ begin
   left join public.push_item_settings s on s.item_key = i.item_key and s.user_id = r.user_id
   left join push_private.projections pr on pr.item_key = i.item_key
   left join public.push_source_settings ss on ss.source_key = pr.source_key and ss.user_id = r.user_id
+  left join public.push_sources src on src.source_key = pr.source_key
+  left join public.tasks tk on tk.id = src.task_id
   where i.active and coalesce(s.enabled, true) and coalesce(ss.enabled, true) and public.is_active_member(r.user_id)
     and (pr.item_key is null or (pr.user_id = r.user_id
       and push_private.source_eligible(pr.source_key, pr.user_id, pr.local_date, i.occurs_at, i.title)))
     and i.occurs_at - make_interval(mins => coalesce(s.lead_minutes, ss.lead_minutes,
-      case i.kind when 'task' then p.task_lead_minutes else p.calendar_lead_minutes end)) <= now()
+      case when i.kind = 'calendar' then p.calendar_lead_minutes when tk.due_time is not null then p.timed_task_lead_minutes else p.task_lead_minutes end)) <= now()
     and i.occurs_at >= now() - interval '24 hours'
   order by i.item_key, d.id
   on conflict (item_key, revision, device_id) do nothing;
@@ -391,13 +396,15 @@ language sql security definer set search_path = '' as $$
   left join public.push_item_settings s on s.item_key = i.item_key and s.user_id = d.user_id
   left join push_private.projections pr on pr.item_key = i.item_key
   left join public.push_source_settings ss on ss.source_key = pr.source_key and ss.user_id = d.user_id
+  left join public.push_sources src on src.source_key = pr.source_key
+  left join public.tasks tk on tk.id = src.task_id
   where q.id = p_id and q.state = 'leased' and q.lease_id = p_lease and q.lease_until > now()
     and coalesce(s.enabled, true) and coalesce(ss.enabled, true) and public.is_active_member(d.user_id)
     and (pr.item_key is null or (pr.user_id = d.user_id
       and push_private.source_eligible(pr.source_key, pr.user_id, pr.local_date, i.occurs_at, i.title)))
     and i.occurs_at >= now() - interval '24 hours'
     and i.occurs_at - make_interval(mins => coalesce(s.lead_minutes, ss.lead_minutes,
-      case i.kind when 'task' then p.task_lead_minutes else p.calendar_lead_minutes end)) <= now()
+      case when i.kind = 'calendar' then p.calendar_lead_minutes when tk.due_time is not null then p.timed_task_lead_minutes else p.task_lead_minutes end)) <= now()
 $$;
 
 -- If a preference change moved the fire time into the future, retry instead of losing it.

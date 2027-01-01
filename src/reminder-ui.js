@@ -1,3 +1,4 @@
+import { clockLabel, clockValueToLead, leadToClockValue } from "./task-model.js";
 import { button, element, errorMessage } from "./ui.js";
 
 export function reminderControl(supabase, userId, source, notify) {
@@ -25,20 +26,26 @@ export function reminderControl(supabase, userId, source, notify) {
       if (settingError) throw settingError;
       const enabled = element("input", { type: "checkbox" });
       enabled.checked = setting?.enabled ?? true;
-      const lead = element("input", { type: "number", min: 0, max: 10080, step: 1,
-        placeholder: "Use my default", "aria-label": "Minutes before reminder" });
-      lead.value = setting?.lead_minutes == null ? "" : String(setting.lead_minutes);
+      const stored = setting?.lead_minutes ?? null;
+      // Untimed tasks pick a clock time; if the stored lead can't be shown as one, fall back to minutes.
+      const byClock = source.kind === "task" && !source.dueTime && (stored == null || leadToClockValue(stored) !== "");
+      const lead = byClock
+        ? element("input", { type: "time", step: 300, "aria-label": "Reminder time" })
+        : element("input", { type: "number", min: 0, max: 10080, step: 1,
+          placeholder: "Use my default", "aria-label": "Minutes before reminder" });
+      lead.value = stored == null ? "" : byClock ? leadToClockValue(stored) : String(stored);
       const save = element("button", { type: "submit", className: "button" }, "Save reminder");
+      const note = source.kind !== "task" ? "All-day events use 9:00 AM in your saved time zone."
+        : source.dueTime ? `This task is due at ${clockLabel(source.dueTime)} in your saved time zone.`
+          : "Tasks without a time are due at 11:59 PM in your saved time zone.";
       const form = element("form", { className: "formbox" },
         element("label", { className: "checkbox-label" }, enabled, "Remind me"),
-        element("label", {}, "Minutes before (blank uses your default)", lead),
-        element("p", { className: "muted small" }, source.kind === "task"
-          ? "Task deadlines are at 11:59:59 PM in your saved time zone."
-          : "All-day events use 9:00 AM in your saved time zone."),
+        element("label", {}, byClock ? "Remind me at (blank uses your default)" : "Minutes before (blank uses your default)", lead),
+        element("p", { className: "muted small" }, note),
         element("div", { className: "controls" }, save, button("Close", () => { panel.hidden = true; }, "button secondary")));
       form.addEventListener("submit", async (event) => {
         event.preventDefault();
-        const minutes = lead.value === "" ? null : Number(lead.value);
+        const minutes = lead.value === "" ? null : byClock ? clockValueToLead(lead.value) : Number(lead.value);
         if (minutes !== null && (!Number.isInteger(minutes) || minutes < 0 || minutes > 10080)) {
           notify("Reminder time must be between 0 and 10080 minutes.", true);
           return;

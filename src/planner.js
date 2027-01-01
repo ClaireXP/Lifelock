@@ -1,5 +1,5 @@
 import { addDays } from "./health.js";
-import { weekStart } from "./task-model.js";
+import { timeMinutes, weekStart } from "./task-model.js";
 
 export const DAY_MINUTES = 1440;
 
@@ -96,8 +96,9 @@ export function tasksOn({ tasks, assignments, completions, voids, dayResults }, 
   if (day < today && result?.snapshot?.tasks) {
     return result.snapshot.tasks
       .filter((item) => item.kind !== "weekly" && item.kind !== "x_per_week" || isSunday(day))
-      .map((item) => ({ id: item.task_id, title: item.title, kind: item.kind, done: Boolean(item.completed),
-        voided: Boolean(item.voided), target: item.target, count: item.week_count, live: false }));
+      .map((item) => withTime({ id: item.task_id, title: item.title, kind: item.kind, done: Boolean(item.completed),
+        voided: Boolean(item.voided), target: item.target, count: item.week_count, live: false },
+      tasks.find((task) => task.id === item.task_id))).sort(byDoneTime);
   }
   const mine = new Set(assignments.filter((entry) => entry.user_id === userId).map((entry) => entry.task_id));
   const doneOn = (task, date) => completions.some((entry) => entry.task_id === task.id && entry.user_id === userId
@@ -108,19 +109,29 @@ export function tasksOn({ tasks, assignments, completions, voids, dayResults }, 
       if (task.due_date !== day) return [];
       const latest = completions.filter((entry) => entry.task_id === task.id && entry.user_id === userId
         && entry.local_date <= (day < today ? day : today)).sort((a, b) => b.local_date.localeCompare(a.local_date))[0];
-      return [{ id: task.id, title: task.title, kind: task.kind, done: Boolean(latest?.completed), voided, live: day === today, task }];
+      return [withTime({ id: task.id, title: task.title, kind: task.kind, done: Boolean(latest?.completed), voided, live: day === today, task }, task)];
     }
     if (day < today) return [];
     if (task.kind === "daily") {
-      return [{ id: task.id, title: task.title, kind: task.kind, done: day === today && doneOn(task, day), voided,
-        live: day === today, task }];
+      return [withTime({ id: task.id, title: task.title, kind: task.kind, done: day === today && doneOn(task, day), voided,
+        live: day === today, task }, task)];
     }
     if (!isSunday(day)) return [];
     const count = completions.filter((entry) => entry.task_id === task.id && entry.user_id === userId && entry.completed
       && entry.local_date >= weekStart(day) && entry.local_date <= day).length;
     return [{ id: task.id, title: task.title, kind: task.kind, done: count >= task.target, voided, target: task.target,
       count, live: false, task }];
-  }).sort((a, b) => Number(a.done) - Number(b.done) || a.title.localeCompare(b.title));
+  }).sort(byDoneTime);
+}
+
+// Only one-time and daily tasks can have a time; `time` is minutes after midnight.
+function withTime(item, task) {
+  const time = task && (task.kind === "once" || task.kind === "daily") ? timeMinutes(task.due_time) : null;
+  return time == null ? item : { ...item, time };
+}
+
+function byDoneTime(a, b) {
+  return Number(a.done) - Number(b.done) || (a.time ?? Infinity) - (b.time ?? Infinity) || a.title.localeCompare(b.title);
 }
 
 export function progressOf(items) {

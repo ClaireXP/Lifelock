@@ -62,6 +62,21 @@ test("calendar tasks use live data for today and the settled snapshot for past d
   assert.deepEqual(progressOf(today), { done: 1, total: 1 });
 });
 
+test("timed calendar tasks carry their time and sort before untimed ones", () => {
+  const data = {
+    tasks: [
+      { id: "a", title: "Alpha", kind: "daily" },
+      { id: "late", title: "Zed", kind: "daily", due_time: "18:00:00" },
+      { id: "early", title: "Yoga", kind: "once", due_date: "2026-05-05", due_time: "07:30:00" },
+    ],
+    assignments: ["a", "late", "early"].map((task_id) => ({ task_id, user_id: "me" })),
+    completions: [], voids: [], dayResults: [],
+  };
+  const items = tasksOn(data, "me", "2026-05-05", "2026-05-04");
+  assert.deepEqual(items.map((item) => [item.id, item.time]), [["early", 450], ["late", 1080], ["a", undefined]]);
+  assert.equal("time" in items[2], false);
+});
+
 test("water goal, unit conversion, and friendly cup amounts", () => {
   assert.equal(recommendedCups(68, 167.6), 10.5);
   assert.equal(recommendedCups(300, 240), 20);
