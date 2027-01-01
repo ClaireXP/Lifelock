@@ -105,7 +105,7 @@ select cron.schedule('lifelock-push', '* * * * *', $cron$
 $cron$);
 ```
 
-Use a project gateway key accepted for deployed functions, preferably a publishable key where supported; the independent cron secret is the authorization. Protect a secret gateway key if used. Verify the cron job, function logs (never log headers/payloads/subscriptions), pg_net response status and a real test on each device. Rotate both Edge and Vault copies of the cron secret together; unschedule with `select cron.unschedule('lifelock-push');`. Set alerts/operational monitoring for repeated failures, check current free-tier quotas and project pausing, and never enable billing implicitly.
+Use a project gateway key accepted for deployed functions, preferably a publishable key where supported; the independent cron secret is the authorization. Protect a secret gateway key if used. Verify the cron job (`select jobname, active from cron.job;` and `select status, return_message, start_time from cron.job_run_details order by start_time desc limit 5;`), function logs (never log headers/payloads/subscriptions), pg_net response status and a real test on each device. Members can call `public.push_ensure_source` to create the source row for an item they can see, so per-item reminder settings work before the first reconciliation; it also reports whether the `lifelock-push` job is active. Rotate both Edge and Vault copies of the cron secret together; unschedule with `select cron.unschedule('lifelock-push');`. Set alerts/operational monitoring for repeated failures, check current free-tier quotas and project pausing, and never enable billing implicitly.
 
 ## Delivery semantics and validation
 

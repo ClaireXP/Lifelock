@@ -213,8 +213,9 @@ export function openTaskActions(store, task) {
     element("p", { className: "muted small" },
       `${KIND_LABELS[task.kind]}${task.kind === "x_per_week" ? ` (${task.target}×)` : ""}${task.due_time ? ` · ${clockLabel(task.due_time)}` : ""} · ${assigned.map(store.nameFor).join(" & ")}${task.visibility === "owner" ? " · only the creator can edit" : ""}`),
     task.details ? element("p", { className: "task-notes" }, task.details) : null,
+    actions,
     mine ? reminderControl(supabase, user.id, { kind: "task", taskId: task.id, dueTime: task.due_time }, notify) : null,
-    actions].filter(Boolean));
+  ].filter(Boolean));
   sheet.open();
 }
 

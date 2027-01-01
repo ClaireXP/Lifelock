@@ -1,6 +1,6 @@
 import { ACCENTS, currentAccent, saveAccent } from "./accent.js";
 import { button, element, errorMessage } from "./ui.js";
-import { registerPushDevice, unregisterPushDevice } from "./push.js";
+import { registerPushDevice, sendTestNotification, unregisterPushDevice } from "./push.js";
 import { calendarSettingsCard } from "./calendar-settings-ui.js";
 import { goalSettingsCard } from "./goals-ui.js";
 import { waterSettingsCard } from "./water-ui.js";
@@ -93,10 +93,7 @@ export function mountSettings(container, store, calendarSync) {
       }, "button secondary"),
       button("Send test", async () => {
         try {
-          const { data, error } = await supabase.functions.invoke("push-test", { method: "POST" });
-          if (error) throw error;
-          if (data.failed) throw new Error(`Test accepted by ${data.sent} device(s), but failed for ${data.failed}.`);
-          notify(data.sent ? `Test accepted by ${data.sent} device(s).` : "No registered devices received the test.");
+          notify(await sendTestNotification(supabase));
         } catch (error) { notify(errorMessage(error), true); }
       }, "button secondary")),
     element("details", { className: "more" }, element("summary", {}, "Reminder timing"),

@@ -142,6 +142,8 @@ If your project already ran the earlier single-calendar `calendar.sql`, run thes
 
 **Adding task times to an existing project:** run `supabase/migrations/20260101000006_lifelock_task_times.sql`, then run `supabase/push/schema.sql` again (it is safe to rerun). Until 000006 is applied, saving tasks from the new app fails. Afterwards open **Settings → Calendars → Choose calendars** and save again to add more calendars and pick up their colors.
 
+**Per-item reminder settings:** rerun `supabase/push/schema.sql` to add `push_ensure_source`, which lets the Reminder panel on a task or event open immediately instead of waiting for the scheduler. The panel warns when the `lifelock-push` cron job (step 4 in `supabase/push/SETUP.md`) doesn't exist yet; without it, no reminders are sent.
+
 ## GitHub Pages
 
 Create a separate GitHub repository for this folder rather than modifying the existing portfolio site. On GitHub Free, Pages from a private repository may require a paid plan; a public repository and its published static files are public. Set Pages' build source to **GitHub Actions**, and configure repository variables for the public `VITE_` values listed above. The workflow defaults to `/<repository-name>/`; set the `VITE_BASE_PATH` repository variable if deploying at a different path.

@@ -188,6 +188,7 @@ input.check:not(:disabled):not(:checked) { border-color: #8a93a6; }
 .reminder-control { width: 100%; }
 .reminder-control > .button { width: 100%; }
 .reminder-panel .formbox { margin-top: 8px; }
+.notice { margin: 8px 0 0; padding: 10px 12px; border-radius: 12px; background: rgba(255, 193, 7, .12); border: 1px solid rgba(255, 193, 7, .35); color: var(--text); line-height: 1.4; }
 .danger-zone { padding: 14px 16px; }
 
 /* Stats */

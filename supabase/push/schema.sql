@@ -315,6 +315,52 @@ begin
     where i.item_key = p.item_key and not i.active and i.occurs_at < p_now - interval '9 days';
 end $$;
 revoke all on function push_private.reconcile(timestamptz) from public, anon, authenticated, service_role;
+
+-- True when the owner-created 'lifelock-push' cron job exists and is active; null when it can't be checked.
+create or replace function push_private.scheduler_active()
+returns boolean language plpgsql stable security definer set search_path = '' as $$
+declare v_active boolean;
+begin
+  if pg_catalog.to_regclass('cron.job') is null then return false; end if;
+  execute 'select exists (select 1 from cron.job where jobname = $1 and active)' into v_active using 'lifelock-push';
+  return coalesce(v_active, false);
+exception when insufficient_privilege then return null;
+end $$;
+revoke all on function push_private.scheduler_active() from public, anon, authenticated, service_role;
+
+-- Lets a member open reminder settings for a visible item before the scheduler's next reconciliation.
+-- Keys match reconcile(); eligibility is still rechecked by reconcile and before every send.
+create or replace function public.push_ensure_source(
+  p_task_id uuid default null, p_calendar_id text default null, p_event_id text default null
+) returns table (source_key text, scheduler_active boolean)
+language plpgsql security definer set search_path = '' as $$
+declare v_key text;
+begin
+  if not public.is_member() then raise exception 'not a member' using errcode = '42501'; end if;
+  if p_task_id is not null and p_calendar_id is null and p_event_id is null then
+    if not exists (select 1 from public.task_assignments a join public.tasks t on t.id = a.task_id
+        where a.task_id = p_task_id and a.user_id = auth.uid() and t.deleted_at is null) then
+      raise exception 'task not found' using errcode = 'P0002';
+    end if;
+    v_key := 'task:' || p_task_id::text;
+    insert into public.push_sources(source_key, kind, task_id) values (v_key, 'task', p_task_id)
+      on conflict do nothing;
+  elsif p_task_id is null and p_calendar_id is not null and p_event_id is not null then
+    if not exists (select 1 from public.calendar_events e
+        where e.calendar_id = p_calendar_id and e.event_id = p_event_id) then
+      raise exception 'event not found' using errcode = 'P0002';
+    end if;
+    v_key := 'calendar:' || encode(sha256(convert_to(jsonb_build_array(p_calendar_id, p_event_id)::text, 'UTF8')), 'hex');
+    insert into public.push_sources(source_key, kind, calendar_id, event_id)
+      values (v_key, 'calendar', p_calendar_id, p_event_id)
+      on conflict do nothing;
+  else
+    raise exception 'pass either a task ID or a calendar and event ID' using errcode = '22023';
+  end if;
+  return query select v_key, push_private.scheduler_active();
+end $$;
+revoke all on function public.push_ensure_source(uuid, text, text) from public, anon;
+grant execute on function public.push_ensure_source(uuid, text, text) to authenticated;
 -- END RECONCILIATION ADAPTER
 
 -- A trusted adapter publishes a complete snapshot of an individual source item.

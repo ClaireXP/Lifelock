@@ -1,10 +1,20 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { decodeVapidKey, registerPushDevice, unregisterPushDevice } from "../src/push.js";
+import { decodeVapidKey, registerPushDevice, sendTestNotification, unregisterPushDevice } from "../src/push.js";
 
 test("notification setup rejects malformed application keys", () => {
   assert.throws(() => decodeVapidKey("bad key"), /invalid/);
   assert.throws(() => decodeVapidKey("AA"), /invalid/);
+});
+
+test("test notifications explain server errors and missing devices in plain language", async () => {
+  const invoke = (result) => ({ functions: { invoke: async () => result } });
+  await assert.rejects(sendTestNotification(invoke({ data: null, error: { context: { status: 500 } } })), /push secrets/);
+  await assert.rejects(sendTestNotification(invoke({ data: null, error: { context: { status: 429 } } })), /wait a minute/);
+  assert.match(await sendTestNotification(invoke({ data: { devices: 0, sent: 0, expired: 0, failed: 0 }, error: null })),
+    /Enable on this device/);
+  assert.match(await sendTestNotification(invoke({ data: { devices: 1, sent: 1, expired: 0, failed: 0 }, error: null })),
+    /accepted by 1 device/);
 });
 
 test("device registration stores subscription for the signed-in user and unregister removes it", async () => {

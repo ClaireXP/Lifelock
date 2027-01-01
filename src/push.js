@@ -56,6 +56,26 @@ export async function registerPushDevice(supabase, userId, publicKey) {
   if (result.error) throw result.error;
 }
 
+const TEST_ERRORS = {
+  401: "Your login expired. Sign out and back in, then try again.",
+  403: "This account isn't allowed to use Lifelock anymore.",
+  429: "Please wait a minute between test notifications.",
+  500: "Notifications aren't configured on the server yet (the push secrets are missing or invalid).",
+};
+
+// Sends a test push to every device on this account and returns a user-facing summary.
+export async function sendTestNotification(supabase) {
+  const { data, error } = await supabase.functions.invoke("push-test", { method: "POST" });
+  if (error) {
+    const status = error.context?.status;
+    throw new Error(TEST_ERRORS[status] || `The test notification failed${status ? ` (HTTP ${status})` : ""}. Try again shortly.`);
+  }
+  if (!data.devices) return "No devices are registered for this account. Tap “Enable on this device” first.";
+  if (data.failed) throw new Error(`Test accepted by ${data.sent} device(s), but failed for ${data.failed}.`);
+  if (!data.sent && data.expired) return "This device's registration expired. Tap “Enable on this device” again.";
+  return `Test accepted by ${data.sent} device(s). It should arrive in a few seconds.`;
+}
+
 export async function unregisterPushDevice(supabase) {
   if (!("serviceWorker" in navigator)) return;
   const registration = await navigator.serviceWorker.getRegistration();

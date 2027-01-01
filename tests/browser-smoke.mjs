@@ -230,6 +230,10 @@ try {
       data = body.p_password === "mock-admin-password"
         ? { deleted: true } : { deleted: false, reason: "invalid_password" };
       if (data.deleted) tasks.splice(tasks.findIndex((task) => task.id === body.p_task_id), 1);
+    } else if (name === "push_ensure_source") {
+      const body = request.postDataJSON();
+      const calendar = Boolean(body.p_calendar_id);
+      data = [{ source_key: calendar ? "calendar:mock" : `task:${body.p_task_id}`, scheduler_active: calendar }];
     } else if (name === "push_sources") data = [{
       source_key: url.searchParams.get("kind") === "eq.calendar" ? "calendar:mock" : `task:${taskId}`,
     }];
@@ -523,6 +527,7 @@ try {
   await tasksPanel.getByRole("button", { name: "More actions for Read together" }).click();
   await shot("task-actions");
   await sheet.getByRole("button", { name: "Reminder", exact: true }).click();
+  await sheet.getByText("The reminder scheduler isn't running yet", { exact: false }).waitFor();
   await sheet.getByLabel("Reminder time").fill("20:00");
   const reminderResponse = page.waitForResponse((response) =>
     response.url().includes("/push_source_settings") && response.request().method() === "POST");
@@ -690,6 +695,7 @@ try {
   await eventReminderResponse;
   assert.equal(reminderSettings.at(-1).source_key, "calendar:mock");
   assert.equal(reminderSettings.at(-1).lead_minutes, 60);
+  assert.equal(await sheet.getByText("The reminder scheduler isn't running yet", { exact: false }).count(), 0);
   await closeSheet();
 
   await calendarPanel.getByRole("button", { name: "Add to calendar" }).click();

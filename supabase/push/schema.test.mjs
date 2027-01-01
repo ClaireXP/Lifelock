@@ -275,6 +275,38 @@ test("tasks with a time use the timed-task default lead; others use the end-of-d
   }
 });
 
+test("members can create reminder sources for their own visible items before the scheduler runs", async () => {
+  const db = await setup();
+  const mine = "aaaa1111-1111-4111-8111-111111111111";
+  const theirs = "bbbb2222-2222-4222-8222-222222222222";
+  try {
+    await db.exec(`
+      insert into public.profiles values ('${a}','UTC'), ('${b}','UTC');
+      insert into public.tasks(id,title,kind) values ('${mine}','Mine','daily'), ('${theirs}','Theirs','daily');
+      insert into public.task_assignments values ('${mine}','${a}'), ('${theirs}','${b}');
+      insert into public.calendar_events(event_id,title,start_date,end_date) values ('ev','Party','2026-03-08','2026-03-09');
+      select set_config('request.jwt.claim.sub','${a}',false); set role authenticated;
+    `);
+    const task = await db.query("select * from public.push_ensure_source($1)", [mine]);
+    assert.deepEqual(task.rows, [{ source_key: `task:${mine}`, scheduler_active: false }]);
+    await db.query("select * from public.push_ensure_source($1)", [mine]);
+    await assert.rejects(db.query("select * from public.push_ensure_source($1)", [theirs]), /task not found/);
+    await assert.rejects(db.query("select * from public.push_ensure_source(null, 'shared-calendar', 'missing')"), /event not found/);
+    await assert.rejects(db.query("select * from public.push_ensure_source()"), /either a task/);
+    const event = await db.query("select source_key from public.push_ensure_source(null, 'shared-calendar', 'ev')");
+    await db.exec(`insert into public.push_source_settings(user_id,source_key,lead_minutes) values ('${a}','task:${mine}',30)`);
+    await assert.rejects(db.exec("select push_private.scheduler_active()"), /permission denied/);
+    await db.exec("reset role; select push_private.reconcile('2026-03-07T12:00:00Z');");
+    const sources = await db.query("select source_key from public.push_sources order by kind, source_key");
+    assert.deepEqual(sources.rows.map((r) => r.source_key), [event.rows[0].source_key, `task:${mine}`, `task:${theirs}`],
+      "reconcile reuses the same keys instead of creating duplicates");
+    await db.exec("select set_config('request.jwt.claim.sub','',false); set role authenticated;");
+    await assert.rejects(db.query("select * from public.push_ensure_source($1)", [mine]), /not a member/);
+  } finally {
+    await db.close();
+  }
+});
+
 test("adapter works with the real core and calendar schemas and their RLS", async () => {
   const db = new PGlite({ extensions: { pgcrypto } });
   const task = "66666666-6666-4666-8666-666666666666";

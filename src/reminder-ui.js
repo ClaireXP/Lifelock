@@ -1,6 +1,29 @@
 import { clockLabel, clockValueToLead, leadToClockValue } from "./task-model.js";
 import { button, element, errorMessage } from "./ui.js";
 
+const SCHEDULER_WARNING = "⚠️ The reminder scheduler isn't running yet, so no notifications will be sent. "
+  + "The database owner needs to create the lifelock-push cron job (step 4 in supabase/push/SETUP.md).";
+
+// Returns { sourceKey, schedulerActive }; schedulerActive is null when unknown.
+async function ensureSource(supabase, source) {
+  const args = source.kind === "task"
+    ? { p_task_id: source.taskId }
+    : { p_calendar_id: source.calendarId, p_event_id: source.eventId };
+  const { data, error } = await supabase.rpc("push_ensure_source", args);
+  if (!error) {
+    const row = Array.isArray(data) ? data[0] : data;
+    return { sourceKey: row?.source_key ?? null, schedulerActive: row?.scheduler_active ?? null };
+  }
+  // Older databases without the RPC: fall back to rows written by the scheduler.
+  if (error.code !== "PGRST202" && error.code !== "42883") throw error;
+  let query = supabase.from("push_sources").select("source_key").eq("kind", source.kind);
+  if (source.kind === "task") query = query.eq("task_id", source.taskId);
+  else query = query.eq("calendar_id", source.calendarId).eq("event_id", source.eventId);
+  const { data: item, error: sourceError } = await query.maybeSingle();
+  if (sourceError) throw sourceError;
+  return { sourceKey: item?.source_key ?? null, schedulerActive: item ? null : false };
+}
+
 export function reminderControl(supabase, userId, source, notify) {
   const panel = element("div", { className: "reminder-panel", hidden: "" });
   const trigger = button("Reminder", open, "button secondary");
@@ -11,16 +34,14 @@ export function reminderControl(supabase, userId, source, notify) {
     panel.hidden = false;
     panel.replaceChildren(element("p", { className: "muted small" }, "Loading reminder settings…"));
     try {
-      let query = supabase.from("push_sources").select("source_key").eq("kind", source.kind);
-      if (source.kind === "task") query = query.eq("task_id", source.taskId);
-      else query = query.eq("calendar_id", source.calendarId).eq("event_id", source.eventId);
-      const { data: item, error: sourceError } = await query.maybeSingle();
-      if (sourceError) throw sourceError;
-      if (!item) {
-        panel.replaceChildren(element("p", { className: "muted small" },
-          "Reminder settings will be available after the next scheduler update. Try again shortly."));
+      const { sourceKey, schedulerActive } = await ensureSource(supabase, source);
+      const warning = schedulerActive === false ? element("p", { className: "notice small" }, SCHEDULER_WARNING) : null;
+      if (!sourceKey) {
+        panel.replaceChildren(element("p", { className: "notice small" },
+          "Reminder settings need a database update: the owner should rerun supabase/push/schema.sql in the Supabase SQL Editor."));
         return;
       }
+      const item = { source_key: sourceKey };
       const { data: setting, error: settingError } = await supabase.from("push_source_settings")
         .select("enabled,lead_minutes").eq("user_id", userId).eq("source_key", item.source_key).maybeSingle();
       if (settingError) throw settingError;
@@ -39,6 +60,7 @@ export function reminderControl(supabase, userId, source, notify) {
         : source.dueTime ? `This task is due at ${clockLabel(source.dueTime)} in your saved time zone.`
           : "Tasks without a time are due at 11:59 PM in your saved time zone.";
       const form = element("form", { className: "formbox" },
+        warning,
         element("label", { className: "checkbox-label" }, enabled, "Remind me"),
         element("label", {}, byClock ? "Remind me at (blank uses your default)" : "Minutes before (blank uses your default)", lead),
         element("p", { className: "muted small" }, note),
