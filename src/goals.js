@@ -54,6 +54,14 @@ export function latestDay(metric, today) {
   return metricById(metric).today ? today : addDays(today, -1);
 }
 
+// Check-ins log yesterday, so on the first day of a week/month they still show the previous one.
+export function periodLabel(metric, period, today) {
+  const anchor = latestDay(metric, today);
+  if (anchor === today) return "";
+  if (period === "day") return " (yesterday)";
+  return periodBounds(anchor, period).start === periodBounds(today, period).start ? "" : ` (last ${period})`;
+}
+
 // Progress for one member, metric and period, computed like lifelock_private.goal_period:
 // target = the day's goal (snapshot if logged, current goal otherwise) for every day of the
 // period from the goal's start. `rows` are that member's water_logs or health_logs.
@@ -78,7 +86,10 @@ export function periodProgress({ metric, goal, rows, period, anchor }) {
   }
   const met = days > 0 && (definition.atMost ? logged === days && total <= target : total >= target);
   const over = definition.atMost && total > target;
-  return { metric, period, start, end, total, target, days, logged, met, over,
+  // Weekly/monthly bonuses need the goal in place from the period's first day.
+  const partial = period !== "day" && from > start;
+  return { metric, period, start, end, total, target, days, logged, met, over, partial,
+    bonus: met && !partial,
     fraction: target > 0 ? total / target : 0, remaining: Math.max(0, target - total) };
 }
 
@@ -92,16 +103,17 @@ export function progressFor(data, userId, metric, period, today) {
 }
 
 export function progressText(progress) {
-  const { metric, total, target, met, over, period, logged, days } = progress;
+  const { metric, total, target, met, over, period, logged, days, partial } = progress;
   const definition = metricById(metric);
+  const noBonus = partial ? " · bonus starts next " + period : "";
   if (definition.atMost) {
     if (over) return `${formatMetric(metric, total - target)} over`;
-    if (met) return "✓ under the limit";
+    if (met) return `✓ under the limit${noBonus}`;
     if (period === "day") return logged ? "✓ under the limit" : "not logged";
-    return `${formatMetric(metric, target - total)} left · ${logged}/${days} days`;
+    return `${formatMetric(metric, target - total)} left · ${logged}/${days} days${noBonus}`;
   }
-  if (met) return "✓ goal hit";
-  return `${formatMetric(metric, progress.remaining)} to go`;
+  if (met) return `✓ goal hit${noBonus}`;
+  return `${formatMetric(metric, progress.remaining)} to go${noBonus}`;
 }
 
 export function dayHit(metric, row) {

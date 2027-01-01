@@ -19,6 +19,9 @@ const purchases = [];
 const tasks = [];
 const assignments = [];
 const completions = [];
+const partnerCompletions = [];
+const kudosRows = [];
+const kudosCalls = [];
 const reminderSettings = [];
 const tomorrow = new Date(Date.now() + 86400000).toISOString().slice(0, 10);
 const dayAfter = new Date(Date.now() + 2 * 86400000).toISOString().slice(0, 10);
@@ -89,9 +92,12 @@ const healthXp = (row) => row.screen_xp + row.sleep_xp + row.steps_xp;
 const errors = [];
 const browser = await chromium.launch({ executablePath, headless: true });
 
+let page;
 try {
-  const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+  page = await browser.newPage({ viewport: { width: 390, height: 844 } });
   page.on("pageerror", (error) => errors.push(error.message));
+  page.on("console", (msg) => { if (msg.type() === "error") console.error("console:", msg.text()); });
+  page.on("requestfailed", (req) => console.error("failed:", req.url(), req.failure()?.errorText));
   await page.addInitScript(({ userId }) => {
     localStorage.setItem("sb-example-auth-token", JSON.stringify({
       access_token: "mock-access-token",
@@ -311,12 +317,20 @@ try {
     }
     else if (name === "tasks") data = tasks;
     else if (name === "task_assignments") data = assignments;
-    else if (name === "completions") data = completions;
+    else if (name === "completions") data = [...completions, ...partnerCompletions];
+    else if (name === "kudos") data = kudosRows;
+    else if (name === "give_kudos") {
+      const body = request.postDataJSON();
+      kudosCalls.push(body);
+      kudosRows.push({ id: 1, from_user: userId, to_user: body.p_to_user, task_id: body.p_task_id, local_date: body.p_local_date,
+        size: body.p_size, xp: body.p_size === "big" ? 30 : 15, note: body.p_note, created_at: new Date().toISOString() });
+      data = { xp: kudosRows.at(-1).xp };
+    }
     else if (name === "task_voids") data = [];
     else if (name === "calendar_events") data = calendarEvents;
     else if (name === "calendar_sources") data = calendarSources;
     else if (name === "push_preferences") data = notificationPreferences ? [notificationPreferences] : [];
-    else throw new Error(`Unexpected mocked request: ${request.method()} ${url.pathname}`);
+    else { console.error(`Unexpected mocked request: ${request.method()} ${url.pathname}${url.search}`); throw new Error(`Unexpected mocked request: ${request.method()} ${url.pathname}`); }
     await route.fulfill({ status: 200, headers, contentType: "application/json", body: JSON.stringify(data) });
   });
   await page.goto(appUrl, { waitUntil: "domcontentloaded" });
@@ -395,7 +409,7 @@ try {
   await page.getByRole("button", { name: "Steps (yesterday): 7,000 / 9,000, 2,000 to go" }).waitFor();
   await page.locator(".goals-home").getByRole("button", { name: "Week", exact: true }).click();
   await page.locator(".goals-home").getByRole("button", { name: "Week", pressed: true }).waitFor();
-  await page.getByRole("button", { name: /^Steps: .* to go$/ }).waitFor();
+  await page.getByRole("button", { name: /^Steps( \(last week\))?: .* to go/ }).waitFor();
   await page.locator(".goals-home").getByRole("button", { name: "Day", exact: true }).click();
 
   // Pets: filter by tag, pick an egg, switch (timed quests confirm), resume, hatch, favorite, partner's collection.
@@ -493,6 +507,12 @@ try {
   await page.locator("#home-panel").getByText("Read together", { exact: true }).waitFor();
   await page.getByText("All done for today. So proud of you!").waitFor();
   await shot("home");
+  await page.getByText("🏁 Next streak milestone: 3 days (2 to go) · +15 XP, +10 coins").waitFor();
+  dayResults.push({ user_id: userId, local_date: today, outcome: "rewarded", streak: 3,
+    snapshot: { tasks: [], milestone: { streak: 3, xp: 15, coins: 10 } } });
+  await page.evaluate(() => window.dispatchEvent(new Event("lifelock:refresh")));
+  await page.getByText("🏁 3-day streak milestone! +15 XP, +10 coins").waitFor();
+  dayResults.pop();
   assert.equal(tasks[0].due_time, null);
   await page.getByRole("button", { name: "Tasks", exact: true }).click();
   await tasksPanel.getByRole("button", { name: "More actions for Read together" }).click();
@@ -504,20 +524,65 @@ try {
   assert.equal(tasks.length, 1);
   assert.equal(tasks[0].due_time, "19:30");
 
+  // Mark complete from the ⋯ sheet.
+  await tasksPanel.getByRole("button", { name: "More actions for Read together" }).click();
+  await sheet.getByRole("button", { name: /Mark not done/ }).click();
+  await page.waitForFunction(() => document.querySelector('#tasks-panel [aria-label="Complete Read together"]')?.checked === false);
+  assert.equal(completions[0].completed, false);
+  await tasksPanel.getByRole("button", { name: "More actions for Read together" }).click();
+  await sheet.getByRole("button", { name: /Mark complete/ }).click();
+  await page.waitForFunction(() => document.querySelector('#tasks-panel [aria-label="Complete Read together"]')?.checked);
+  assert.equal(completions[0].completed, true);
+
+  // Kudos: cheer a partner's task finished today, then receive kudos back.
+  const partnerTask = { id: "40000000-0000-0000-0000-000000000001", title: "Deep clean kitchen", details: "", kind: "once",
+    target: 1, due_date: today, due_time: null, visibility: "shared", created_by: partnerId };
+  tasks.push(partnerTask);
+  assignments.push({ task_id: partnerTask.id, user_id: partnerId });
+  partnerCompletions.push({ task_id: partnerTask.id, user_id: partnerId, local_date: today, completed: true },
+    { task_id: partnerTask.id, user_id: partnerId, local_date: daysAgo(2), completed: true });
+  await page.getByRole("button", { name: "Home", exact: true }).click();
+  await page.evaluate(() => window.dispatchEvent(new Event("lifelock:refresh")));
+  const kudosSection = page.locator("#home-panel .kudos");
+  await kudosSection.getByText("Deep clean kitchen", { exact: true }).waitFor();
+  assert.equal(await kudosSection.getByRole("button", { name: /Give kudos/ }).count(), 1, "only today and yesterday");
+  await kudosSection.getByRole("button", { name: "Give kudos for Deep clean kitchen" }).click();
+  await sheet.getByRole("radio", { name: /Big effort/ }).click();
+  await sheet.getByLabel("Note (optional)").fill("Sparkling! Thank you 💛");
+  await shot("kudos");
+  await sheet.getByRole("button", { name: "Send kudos" }).click();
+  await page.getByText("🏆 Kudos sent! Partner gets +30 XP.").waitFor();
+  assert.deepEqual(kudosCalls, [{ p_task_id: partnerTask.id, p_to_user: partnerId, p_local_date: today,
+    p_size: "big", p_note: "Sparkling! Thank you 💛" }]);
+  await kudosSection.waitFor({ state: "hidden" });
+  kudosRows.push({ id: 2, from_user: partnerId, to_user: userId, task_id: taskId, local_date: today, size: "medium",
+    xp: 15, note: "Proud of you", created_at: new Date().toISOString() });
+  await page.evaluate(() => window.dispatchEvent(new Event("lifelock:refresh")));
+  await page.getByText("💌 Partner sent kudos for “Read together”! +15 XP · “Proud of you”").waitFor();
+  await kudosSection.getByText("Proud of you").waitFor();
+  tasks.splice(tasks.indexOf(partnerTask), 1);
+  assignments.splice(assignments.findIndex((row) => row.task_id === partnerTask.id), 1);
+  partnerCompletions.length = 0;
+  kudosRows.length = 0;
+  await page.getByRole("button", { name: "Tasks", exact: true }).click();
+
   const shopPanel = page.locator("#shop-panel");
   await page.getByRole("button", { name: "Shop", exact: true }).click();
-  await shopPanel.getByText("Create rewards you both can buy with coins.").waitFor();
+  await shopPanel.getByText("Create rewards you both can buy with coins, or tap an idea below to add it.").waitFor();
   await shopPanel.getByRole("button", { name: "+ Add reward" }).click();
   await shot("reward-form");
-  await sheet.getByRole("button", { name: "🍕 Pick dinner · 300" }).click();
-  await sheet.getByRole("button", { name: "Add reward", exact: true }).click();
+  await sheet.getByRole("button", { name: "🍿 Pick the movie · 75" }).waitFor();
+  await closeSheet();
+  await shopPanel.getByRole("button", { name: "Add Pick dinner to the shop for 120 coins" }).click();
   await shopPanel.getByText("Pick dinner", { exact: true }).waitFor();
+  assert.equal(await shopPanel.getByRole("button", { name: "Add Pick dinner to the shop for 120 coins" }).count(), 0);
   assert.deepEqual(rewards.map(({ title, emoji, price }) => ({ title, emoji, price })),
-    [{ title: "Pick dinner", emoji: "🍕", price: 300 }]);
+    [{ title: "Pick dinner", emoji: "🍕", price: 120 }]);
   await shopPanel.getByRole("button", { name: "Buy Pick dinner" }).click();
-  await sheet.getByRole("button", { name: "Spend 300 coins" }).click();
+  await sheet.getByRole("button", { name: "Spend 120 coins" }).click();
   await shopPanel.getByText("Rewards to enjoy").waitFor();
-  assert.equal(profile.coins, 300);
+  assert.equal(profile.coins, 480);
+  await shopPanel.getByRole("button", { name: "Buy streak freeze" }).getByText("Buy · 100").waitFor();
   await shopPanel.getByRole("button", { name: "Buy Pick dinner" }).waitFor();
   await shot("shop");
   await shopPanel.getByRole("button", { name: "Done ✓" }).click();
@@ -678,6 +743,10 @@ try {
   await tasksPanel.getByText("Read together", { exact: true }).waitFor({ state: "detached" });
   assert.deepEqual(errors, []);
   console.log("Browser smoke test passed with mocked backend.");
+} catch (error) {
+  if (errors.length) console.error("Page errors:", errors);
+  if (page) console.error("Page text:", (await page.locator("body").innerText().catch(() => "")).slice(0, 1500));
+  throw error;
 } finally {
   await browser.close();
 }

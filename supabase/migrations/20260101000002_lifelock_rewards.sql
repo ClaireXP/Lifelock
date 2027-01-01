@@ -1,8 +1,9 @@
 -- Custom rewards shop: members create shared rewards, spend their own coins on them,
 -- and either member marks a purchase as fulfilled once it has happened.
-alter table public.ledger drop constraint ledger_kind_check;
+alter table public.ledger drop constraint if exists ledger_kind_check;
 alter table public.ledger add constraint ledger_kind_check
-  check (kind in ('day_reward', 'freeze_purchase', 'task_void', 'health_reward', 'reward_purchase'));
+  check (kind in ('day_reward', 'freeze_purchase', 'task_void', 'health_reward', 'reward_purchase', 'kudos',
+    'streak_milestone'));
 
 create table public.rewards (
   id uuid primary key default gen_random_uuid(),

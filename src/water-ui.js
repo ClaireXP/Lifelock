@@ -162,7 +162,8 @@ export function openWaterSheet(store) {
       element("div", { className: `period-chip${progress.met ? " met" : ""}` },
         element("span", { className: "muted tiny" }, progress.period === "week" ? "This week" : "This month"),
         element("strong", {}, `${formatCups(progress.total)} / ${formatMetric("water", progress.target)}`),
-        element("span", { className: "tiny muted" }, progress.met ? "🏆 bonus earned" : `${formatCups(progress.remaining)} to go`))));
+        element("span", { className: "tiny muted" }, progress.bonus ? "🏆 bonus earned"
+          : progress.met ? `✓ hit · bonus starts next ${progress.period}` : `${formatCups(progress.remaining)} to go`))));
   }
 
   const unsubscribe = store.subscribe(render);

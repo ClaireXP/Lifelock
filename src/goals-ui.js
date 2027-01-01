@@ -1,5 +1,5 @@
 import {
-  DAILY_GOAL_XP, METRICS, PERIOD_BONUS, PERIODS, formatMetric, goalSentence, progressFor, progressText,
+  DAILY_GOAL_XP, METRICS, PERIOD_BONUS, PERIODS, formatMetric, goalSentence, periodLabel, progressFor, progressText,
 } from "./goals.js";
 import { durationMinutes } from "./health.js";
 import { button, element, errorMessage } from "./ui.js";
@@ -125,7 +125,7 @@ export function goalsHomeCard(store, { openCheckIn, openWater }) {
     const { progress, visual } = tile(metric, store.user.id, 64);
     const caption = !progress ? "Set a goal"
       : `${formatMetric(metric.id, progress.total)} / ${formatMetric(metric.id, progress.target)}`;
-    const when = period === "day" && !metric.today ? " (yesterday)" : "";
+    const when = periodLabel(metric.id, period, store.data.state.local_date);
     const onClick = !progress ? () => store.openSettings?.("goal-settings") : metric.today ? openWater : openCheckIn;
     return element("button", { type: "button", className: `goal-tile${progress?.met ? " met" : ""}${progress?.over ? " over" : ""}`,
       "data-metric": metric.id, onClick,
@@ -138,7 +138,7 @@ export function goalsHomeCard(store, { openCheckIn, openWater }) {
   function partnerRow(profile) {
     const tiles = METRICS.map((metric) => {
       const { progress, visual } = tile(metric, profile.id, 34);
-      visual.title = `${metric.label}: ${progress ? `${formatMetric(metric.id, progress.total)} / ${formatMetric(metric.id, progress.target)}` : "no goal"}`;
+      visual.title = `${metric.label}${periodLabel(metric.id, period, store.data.state.local_date)}: ${progress ? `${formatMetric(metric.id, progress.total)} / ${formatMetric(metric.id, progress.target)}` : "no goal"}`;
       return { progress, visual };
     });
     const withGoals = tiles.filter((item) => item.progress);
@@ -161,12 +161,14 @@ export function goalsHomeCard(store, { openCheckIn, openWater }) {
     }));
     const bonus = PERIOD_BONUS[period];
     const partners = data.profiles.filter((profile) => profile.id !== store.user.id);
+    const rollover = period !== "day" && periodLabel("sleep", period, data.state.local_date)
+      ? ` Check-ins log yesterday, so screen time, sleep & steps show last ${period} until tomorrow.` : "";
     section.replaceChildren(
       element("div", { className: "group-head" }, element("h3", { className: "group-title" }, "🎯 Goals"), periods),
       element("div", { className: "goal-grid" }, ...METRICS.map(myTile)),
       ...partners.map(partnerRow),
       element("p", { className: "muted tiny goal-reward" }, bonus
-        ? `Hit a goal for the whole ${period}: +${bonus.xp} XP & ${bonus.coins} coins each.`
+        ? `Hit a goal for the whole ${period}: +${bonus.xp} XP & ${bonus.coins} coins each.${rollover}`
         : `+${DAILY_GOAL_XP} XP for each goal you hit today. Sleep, steps & screen time count yesterday's check-in.`));
   }
 

@@ -25,7 +25,7 @@ const STAGE_WORDS = ["", "hatched", "grew up", "became Legendary"];
 export function createStore(supabase, user, notify) {
   const data = {
     state: null, tasks: [], profiles: [], assignments: [], completions: [], voids: [],
-    ledger: [], dayResults: [], rewards: [], purchases: [], rewardsReady: true,
+    ledger: [], dayResults: [], rewards: [], purchases: [], rewardsReady: true, kudos: [], kudosReady: true,
     water: { settings: [], logs: [], ready: true },
     goals: { targets: [], logs: [], bonuses: [], ready: true },
     pets: { species: [], owned: [], members: [], ready: true },
@@ -51,6 +51,16 @@ export function createStore(supabase, user, notify) {
       return { rewards, purchases, rewardsReady: true };
     } catch (error) {
       if (missingTable(error)) return { rewards: [], purchases: [], rewardsReady: false };
+      throw error;
+    }
+  }
+
+  async function loadKudos(since) {
+    try {
+      const kudos = await readAll(supabase, "kudos", ["id"], (query) => query.gte("local_date", since));
+      return { kudos, kudosReady: true };
+    } catch (error) {
+      if (missingTable(error)) return { kudos: [], kudosReady: false };
       throw error;
     }
   }
@@ -135,7 +145,7 @@ export function createStore(supabase, user, notify) {
       if (stateResult.error) throw stateResult.error;
       const since = addDays(stateResult.data.local_date, -HISTORY_DAYS);
       const recent = (query) => query.gte("local_date", since);
-      const [tasks, profiles, assignments, completions, voids, ledger, dayResults, rewardData, water, goals, pets] = await Promise.all([
+      const [tasks, profiles, assignments, completions, voids, ledger, dayResults, rewardData, water, goals, pets, kudosData] = await Promise.all([
         readAll(supabase, "tasks", ["id"], (query) => query.is("deleted_at", null)),
         readAll(supabase, "profiles", ["id"]),
         readAll(supabase, "task_assignments", ["task_id", "user_id"]),
@@ -147,10 +157,11 @@ export function createStore(supabase, user, notify) {
         loadWater(since),
         loadGoals(addDays(since, -31)),
         loadPets(),
+        loadKudos(since),
       ]);
       if (disposed) return;
       Object.assign(data, { state: stateResult.data, tasks, profiles, assignments, completions, voids,
-        ledger, dayResults, water, goals, pets }, rewardData);
+        ledger, dayResults, water, goals, pets }, rewardData, kudosData);
       if (pets.ready) announce(pets.owned, pets.species);
       for (const listener of listeners) listener(data);
       window.dispatchEvent(new CustomEvent("lifelock:state", { detail: data.state }));

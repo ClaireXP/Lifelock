@@ -564,6 +564,90 @@ async function main () {
   assert.equal(untimed.t, null, 'time is optional and the old call shape still works')
   await fails(`select public.save_task(null,'Weekly','','weekly',1,null,'owner',array['${A}'::uuid],'09:30')`, /one-time and daily/)
   await owner()
+  await exec(fs.readFileSync(migration.replace('000000_lifelock_core', '000007_lifelock_kudos'), 'utf8'))
+  await asUser(B)
+  const chore = (await one(`select (public.save_task(null,'Dishes','','daily',1,null,'shared',array['${B}'::uuid])).id as id`)).id
+  const bToday = "(now() at time zone 'UTC')::date"
+  await fails(`select public.give_kudos('${chore}','${B}',${bToday},'big','')`, /partner/)
+  await asUser(A)
+  await fails(`select public.give_kudos('${chore}','${B}',${bToday},'big','')`, /not completed/)
+  await asUser(B)
+  await exec(`select public.set_completion('${chore}',true,${bToday})`)
+  const kudosBefore = Number((await one(`select xp from public.profiles where id='${B}'`)).xp)
+  await asUser(A)
+  await fails(`select public.give_kudos('${chore}','${B}',${bToday},'huge','')`, /medium or big/)
+  await fails(`select public.give_kudos('${chore}','${B}',${bToday},'big',repeat('x',281))`, /280/)
+  const sent = await one(`select public.give_kudos('${chore}','${B}',${bToday},'big','  You crushed it!  ') as r`)
+  assert.equal(sent.r.xp, 30)
+  await fails(`select public.give_kudos('${chore}','${B}',${bToday},'medium','')`, /already sent/)
+  assert.equal(Number((await one(`select xp from public.profiles where id='${B}'`)).xp), kudosBefore + 30)
+  const kudo = await one(`select note, size from public.kudos where to_user='${B}'`)
+  assert.deepEqual(kudo, { note: 'You crushed it!', size: 'big' })
+  assert.equal(Number((await one(`select sum(xp_delta) as n from public.ledger where user_id='${B}' and kind='kudos'`)).n), 30)
+  await owner()
+  await exec(`insert into public.completions(task_id,user_id,local_date,completed) values
+    ('${chore}','${B}',${bToday}-1,true),('${chore}','${B}',${bToday}-2,true)`)
+  await asUser(A)
+  assert.equal((await one(`select public.give_kudos('${chore}','${B}',${bToday}-1,'medium') as r`)).r.xp, 15, 'yesterday counts')
+  await fails(`select public.give_kudos('${chore}','${B}',${bToday}-2,'medium','')`, /today or yesterday/)
+  await fails(`insert into public.kudos(from_user,to_user,task_id,local_date,size,xp) values ('${A}','${B}','${chore}',${bToday}-2,'big',999)`, /permission denied/)
+  await owner()
+  await exec(`delete from public.goal_bonuses where user_id='${A}';
+    insert into public.health_goals(user_id, metric, daily_target, started_on) values ('${A}','sleep',450,'2023-05-31')
+      on conflict (user_id, metric) do update set daily_target = 450, started_on = '2023-05-31';
+    insert into public.health_logs(user_id, local_date, sleep_minutes, sleep_goal) values ('${A}','2023-05-31',480,450);
+    insert into public.goal_bonuses(user_id, metric, period, period_start, active, xp, coins_held)
+      values ('${A}','sleep','month','2023-05-01',true,200,100);
+    update public.profiles set xp = xp + 200, coins = coins + 100 where id='${A}'`)
+  const beforeFix = await one(`select xp, coins from public.profiles where id='${A}'`)
+  await exec(fs.readFileSync(migration.replace('000000_lifelock_core', '000008_lifelock_full_period_bonuses'), 'utf8'))
+  assert.equal((await one(`select active from public.goal_bonuses where user_id='${A}' and period_start='2023-05-01'`)).active, false,
+    'a goal set on the last day no longer counts as the whole month')
+  const afterFix = await one(`select xp, coins from public.profiles where id='${A}'`)
+  assert.equal(Number(afterFix.xp), Number(beforeFix.xp) - 200)
+  assert.equal(Number(afterFix.coins), Number(beforeFix.coins) - 100)
+  await exec(`update public.health_goals set started_on = '2023-05-01' where user_id='${A}' and metric='sleep';
+    insert into public.health_logs(user_id, local_date, sleep_minutes, sleep_goal)
+      select '${A}', d::date, 480, 450 from generate_series('2023-05-01'::date, '2023-05-30'::date, interval '1 day') d`)
+  assert.equal((await one(`select lifelock_private.sync_goal_bonus('${A}','sleep','month','2023-05-31','2023-06-01') as r`)).r.change, 'earned',
+    'a goal held all month still earns the bonus')
+
+  await exec(fs.readFileSync(migration.replace('000000_lifelock_core', '000009_lifelock_shop_prices'), 'utf8'))
+  await exec(fs.readFileSync(migration.replace('000000_lifelock_core', '000010_lifelock_streak_milestones'), 'utf8'))
+  const cheap = '20000000-0000-0000-0000-0000000000a9'
+  await exec(`update public.profiles set coins = 1000 where id='${A}';
+    insert into public.tasks(id,created_by,title,kind,target,due_date,visibility)
+      values ('${cheap}','${A}','Cheap void','daily',1,null,'owner');
+    insert into public.task_assignments values ('${cheap}','${A}')`)
+  await asUser(A)
+  assert.equal(Number((await one(`select public.buy_freeze('30000000-0000-0000-0000-000000000001') as r`)).r.coins), 900)
+  assert.equal(Number((await one(`select public.void_task('${cheap}','30000000-0000-0000-0000-000000000002',
+    (now() at time zone 'UTC')::date) as r`)).r.coins), 850)
+  await owner()
+  const streaky = '20000000-0000-0000-0000-0000000000b0'
+  await exec(`delete from public.task_assignments where user_id='${B}';
+    delete from public.day_results where user_id='${B}' and local_date >= (now() at time zone 'UTC')::date - 1;
+    update public.profiles set streak = 2, freezes = 0, next_settle_date = (now() at time zone 'UTC')::date - 1 where id='${B}';
+    insert into public.tasks(id,created_by,title,kind,target,due_date,visibility)
+      values ('${streaky}','${B}','Streak task','daily',1,null,'owner');
+    insert into public.task_assignments values ('${streaky}','${B}');
+    insert into public.completions(task_id,user_id,local_date,completed)
+      values ('${streaky}','${B}',(now() at time zone 'UTC')::date - 1,true)`)
+  const bBefore = await one(`select xp, coins from public.profiles where id='${B}'`)
+  await asUser(B)
+  assert.equal((await one('select public.settle_my_days() as r')).r.settled, 1)
+  await owner()
+  const day3 = await one(`select streak, xp_awarded, snapshot from public.day_results
+    where user_id='${B}' and local_date=(now() at time zone 'UTC')::date - 1`)
+  assert.equal(day3.streak, 3)
+  assert.deepEqual(day3.snapshot.milestone, { streak: 3, xp: 15, coins: 10 })
+  const bAfter = await one(`select xp, coins from public.profiles where id='${B}'`)
+  assert.equal(Number(bAfter.xp) - Number(bBefore.xp), Number(day3.xp_awarded) + 15)
+  assert.equal(Number(bAfter.coins) - Number(bBefore.coins), Number(day3.xp_awarded) + 10)
+  assert.equal((await one(`select count(*)::int as n from public.ledger where user_id='${B}' and kind='streak_milestone'`)).n, 1)
+  assert.equal((await one('select xp from lifelock_private.streak_milestone(4)')).xp, null)
+  assert.deepEqual(await one('select xp::int, coins::int from lifelock_private.streak_milestone(500)'), { xp: 300, coins: 200 })
+  await owner()
   await db.close()
   console.log('core backend checks passed')
 }

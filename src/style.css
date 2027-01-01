@@ -131,6 +131,10 @@ dialog.sheet::backdrop { background: rgba(0, 0, 0, .55); }
 .action-row + .action-row, .action-list > * + * { border-top: 1px solid var(--line); }
 .action-list form { padding: 14px 16px; }
 .task-notes { white-space: pre-wrap; background: var(--surface); border-radius: 12px; padding: 12px; font-size: .9rem; }
+.kudos-sizes { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.kudos-size { display: grid; justify-items: center; gap: 4px; padding: 14px 10px; background: var(--surface); border: 1px solid #363e4d; border-radius: 16px; color: var(--text); }
+.kudos-size[aria-checked="true"] { border-color: var(--accent); background: rgba(var(--accent-rgb), .15); }
+.kudos-note { display: block; margin-top: 4px; font-style: italic; font-size: .9rem; white-space: pre-wrap; overflow-wrap: anywhere; }
 
 /* Home */
 .hero { position: relative; display: grid; grid-template-columns: auto 1fr; gap: 16px; align-items: center; padding: 20px; border-radius: 24px; overflow: hidden;
@@ -156,6 +160,7 @@ dialog.sheet::backdrop { background: rgba(0, 0, 0, .55); }
 @keyframes glow { 50% { opacity: .5; transform: scale(1.1); } }
 @media (prefers-reduced-motion: reduce) { .creature, .creature-stage::before, .panel, dialog.sheet, .water-ring { animation: none !important; } .ring-value, .glass-fill { transition: none; } }
 .stat-row { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.milestone-line { margin: -4px 2px 0; text-align: center; }
 .stat-pill { display: grid; justify-items: center; gap: 2px; padding: 12px 4px; background: var(--surface); border: 1px solid var(--line); border-radius: 16px; text-align: center; }
 .stat-pill strong { font-size: 1.1rem; }
 .stat-icon { font-size: 1.1rem; }

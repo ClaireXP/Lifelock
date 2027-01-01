@@ -1,37 +1,42 @@
 import { earnHint } from "./stats.js";
+import { STREAK_MILESTONES } from "./milestones.js";
 import { getPendingRequest } from "./task-model.js";
 import { confirmSheet, createSheet } from "./sheet.js";
 import { button, element, errorMessage } from "./ui.js";
 
+// Mirrors buy_freeze / void_task in 20260101000009_lifelock_shop_prices.sql.
+export const FREEZE_PRICE = 100;
+export const VOID_PRICE = 50;
+
 export const REWARD_IDEAS = [
   { group: "Little everyday wins", items: [
-    { emoji: "🎵", title: "Control the car music", price: 100 },
-    { emoji: "📺", title: "Pick the next show", price: 150 },
-    { emoji: "🍦", title: "Ice cream run", price: 150 },
-    { emoji: "🍿", title: "Pick the movie", price: 200 },
-    { emoji: "🧋", title: "Boba or coffee treat", price: 200 },
+    { emoji: "🎵", title: "Control the car music", price: 50 },
+    { emoji: "📺", title: "Pick the next show", price: 60 },
+    { emoji: "🍦", title: "Ice cream run", price: 75 },
+    { emoji: "🍿", title: "Pick the movie", price: 75 },
+    { emoji: "🧋", title: "Boba or coffee treat", price: 100 },
   ] },
   { group: "Weekly treats", items: [
-    { emoji: "🧹", title: "Skip one chore", price: 250 },
-    { emoji: "🍰", title: "Dessert of my choice", price: 250 },
-    { emoji: "🍕", title: "Pick dinner", price: 300 },
-    { emoji: "🧺", title: "You do my laundry", price: 300 },
-    { emoji: "💆", title: "20-minute massage", price: 300 },
-    { emoji: "😴", title: "Sleep-in morning", price: 350 },
-    { emoji: "🛁", title: "Spa night set up for me", price: 350 },
-    { emoji: "🥞", title: "Breakfast in bed", price: 400 },
+    { emoji: "🧹", title: "Skip one chore", price: 100 },
+    { emoji: "🍰", title: "Dessert of my choice", price: 100 },
+    { emoji: "🍕", title: "Pick dinner", price: 120 },
+    { emoji: "🧺", title: "You do my laundry", price: 150 },
+    { emoji: "💆", title: "20-minute massage", price: 150 },
+    { emoji: "😴", title: "Sleep-in morning", price: 150 },
+    { emoji: "🛁", title: "Spa night set up for me", price: 200 },
+    { emoji: "🥞", title: "Breakfast in bed", price: 200 },
   ] },
   { group: "Bigger wins", items: [
-    { emoji: "🎳", title: "Pick the weekend activity", price: 500 },
-    { emoji: "🍝", title: "Cook my favorite meal", price: 600 },
-    { emoji: "🥡", title: "Takeout of my choice, your treat", price: 600 },
-    { emoji: "🛋️", title: "Lazy no-plans day", price: 700 },
-    { emoji: "🌹", title: "You plan a date night", price: 800 },
+    { emoji: "🎳", title: "Pick the weekend activity", price: 250 },
+    { emoji: "🍝", title: "Cook my favorite meal", price: 300 },
+    { emoji: "🥡", title: "Takeout of my choice, your treat", price: 300 },
+    { emoji: "🛋️", title: "Lazy no-plans day", price: 350 },
+    { emoji: "🌹", title: "You plan a date night", price: 400 },
   ] },
   { group: "Saving up", items: [
-    { emoji: "🎁", title: "Small gift under $30", price: 1500 },
-    { emoji: "🚗", title: "Day trip of my choice", price: 2000 },
-    { emoji: "🏕️", title: "Weekend plan of my choice", price: 2500 },
+    { emoji: "🎁", title: "Small gift under $30", price: 700 },
+    { emoji: "🚗", title: "Day trip of my choice", price: 1000 },
+    { emoji: "🏕️", title: "Weekend plan of my choice", price: 1250 },
   ] },
 ];
 
@@ -42,7 +47,7 @@ function openRewardForm(store, reward = null) {
   const title = element("input", { type: "text", required: "", maxlength: 80, placeholder: "e.g. Pick dinner",
     value: reward?.title || "" });
   const price = element("input", { type: "number", required: "", min: 10, max: 100000, step: 10, inputmode: "numeric",
-    value: reward?.price || 300 });
+    value: reward?.price || 120 });
   const submit = element("button", { type: "submit", className: "button" }, reward ? "Save reward" : "Add reward");
   const streak = store.data.state?.streak ?? 0;
   const hint = element("p", { className: "muted tiny" });
@@ -98,7 +103,7 @@ export function mountShop(container, store) {
     balance, waiting, rewards, powerUps, history);
 
   async function buyFreeze() {
-    if (!await confirmSheet("Buy a streak freeze?", "Spend 500 coins. A freeze is used automatically the next time you miss a day, so your streak survives.", "Spend 500 coins")) return;
+    if (!await confirmSheet("Buy a streak freeze?", `Spend ${FREEZE_PRICE} coins. A freeze is used automatically the next time you miss a day, so your streak survives.`, `Spend ${FREEZE_PRICE} coins`)) return;
     const request = getPendingRequest(`freeze:${store.user.id}`);
     await store.mutate("buy_freeze", { p_request_id: request.request }, "❄️ Streak freeze purchased.", request);
   }
@@ -108,6 +113,31 @@ export function mountShop(container, store) {
     const request = getPendingRequest(`reward:${store.user.id}:${reward.id}`);
     await store.mutate("buy_reward", { p_reward_id: reward.id, p_request_id: request.request },
       `${reward.emoji} ${reward.title} is yours!`, request);
+  }
+
+  let ideasOpen = null;
+  function ideasSection(data) {
+    const existing = new Set(data.rewards.map((item) => item.title.toLowerCase()));
+    const groups = REWARD_IDEAS.map(({ group, items }) => ({ group,
+      items: items.filter((item) => !existing.has(item.title.toLowerCase())) })).filter((group) => group.items.length);
+    if (!groups.length) return null;
+    const details = element("details", { className: "more reward-ideas" },
+      element("summary", {}, "💡 Reward ideas · tap to add to the shop"),
+      ...groups.map(({ group, items }) => element("div", { className: "idea-group" },
+        element("p", { className: "muted tiny" }, group),
+        element("div", { className: "chips" }, ...items.map((item) => {
+          const chip = button(`${item.emoji} ${item.title} · ${item.price}`, async () => {
+            chip.disabled = true;
+            const saved = await store.mutate("save_reward", { p_reward_id: null, p_title: item.title, p_emoji: item.emoji,
+              p_price: item.price }, `${item.emoji} ${item.title} added to the shop. Tap ⋯ on it to change the price.`);
+            if (!saved) chip.disabled = false;
+          }, "chip");
+          chip.setAttribute("aria-label", `Add ${item.title} to the shop for ${item.price} coins`);
+          return chip;
+        })))));
+    details.open = ideasOpen ?? !data.rewards.length;
+    details.addEventListener("toggle", () => { ideasOpen = details.open; });
+    return details;
   }
 
   function render(data) {
@@ -123,6 +153,7 @@ export function mountShop(container, store) {
         element("ul", { className: "muted small" },
           element("li", {}, "Finish all your tasks for the day: 10 coins + 1 per streak day (max 40)."),
           element("li", {}, "Every 7-day streak adds a bonus: 50, 100, 150… (max 300)."),
+          element("li", {}, `Streak milestones add a little extra: ${STREAK_MILESTONES.map((item) => item.streak).join(", ")} days, then every 100.`),
           element("li", {}, "The day after you level up, your reward is doubled."),
           element("li", {}, "Health check-ins earn XP, not coins."))));
 
@@ -166,13 +197,14 @@ export function mountShop(container, store) {
           }))
           : element("div", { className: "empty-state" },
             element("span", { className: "big-emoji" }, "🎁"),
-            element("p", {}, "Create rewards you both can buy with coins."),
-            button("Add your first reward", () => openRewardForm(store), "button secondary")));
+            element("p", {}, "Create rewards you both can buy with coins, or tap an idea below to add it."),
+            button("Add your own reward", () => openRewardForm(store), "button secondary")),
+        ideasSection(data));
     }
 
-    const freeze = button("Buy · 500", buyFreeze, "button small-button");
+    const freeze = button(`Buy · ${FREEZE_PRICE}`, buyFreeze, "button small-button");
     freeze.setAttribute("aria-label", "Buy streak freeze");
-    freeze.disabled = coins < 500;
+    freeze.disabled = coins < FREEZE_PRICE;
     powerUps.replaceChildren(element("h3", { className: "group-title" }, "Power-ups"),
       element("div", { className: "list-card" },
         element("div", { className: "row" }, element("span", { className: "row-emoji" }, "❄️"),
@@ -180,7 +212,7 @@ export function mountShop(container, store) {
             element("span", { className: "muted small block" }, `Saves your streak on a missed day · you have ${data.state.freezes}`)),
           freeze),
         element("div", { className: "row" }, element("span", { className: "row-emoji" }, "🛡️"),
-          element("span", { className: "grow" }, element("strong", {}, "Task void · 100"),
+          element("span", { className: "grow" }, element("strong", {}, `Task void · ${VOID_PRICE}`),
             element("span", { className: "muted small block" }, "Skip one task for today. Use it from the ⋯ menu on a task.")))));
 
     const done = data.purchases.filter((purchase) => purchase.fulfilled_at).reverse();

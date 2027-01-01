@@ -1,5 +1,8 @@
 import { creatureForm, creatureMood, levelProgress } from "./creature.js";
 import { goalsHomeCard } from "./goals-ui.js";
+import { kudosCard } from "./kudos-ui.js";
+import { addDays } from "./health.js";
+import { nextMilestone, unseenMilestones } from "./milestones.js";
 import { openCompendium, petAvatar, petState, questCard, STAGES } from "./pets-ui.js";
 import { rivalryCard } from "./rivalry-ui.js";
 import { todayAgenda } from "./task-model.js";
@@ -25,6 +28,7 @@ export function mountHome(container, store, { goTo, openCheckIn }) {
   let checkIn = null;
   const hero = element("section", { className: "hero" });
   const stats = element("div", { className: "stat-row" });
+  const milestone = element("p", { className: "muted tiny milestone-line" });
   const checkInRow = element("div");
   const today = element("section", { className: "group" });
   const partner = element("section", { className: "group" });
@@ -41,7 +45,26 @@ export function mountHome(container, store, { goTo, openCheckIn }) {
       element("span", { className: "chevron", "aria-hidden": "true" }, "›")));
   const goals = goalsHomeCard(store, { openCheckIn, openWater: () => openWaterSheet(store) });
   const rivalry = rivalryCard(store);
-  container.replaceChildren(hero, stats, entries, checkInRow, goals.node, egg, today, waiting, partner, rivalry.node);
+  const kudos = kudosCard(store);
+  container.replaceChildren(hero, stats, milestone, entries, checkInRow, kudos.node, goals.node, egg, today, waiting, partner, rivalry.node);
+
+  function announceMilestones(data) {
+    const key = `lifelock:milestones-seen:${store.user.id}`;
+    let saved = null;
+    try { saved = JSON.parse(localStorage.getItem(key)); } catch { saved = null; }
+    const recentCutoff = addDays(data.state.local_date, -2);
+    const mine = data.dayResults.filter((row) => row.user_id === store.user.id && row.snapshot?.milestone);
+    // On a new device only celebrate the last couple of days, not the whole history.
+    const seen = new Set(Array.isArray(saved) ? saved : mine.filter((row) => row.local_date < recentCutoff).map((row) => row.local_date));
+    const fresh = unseenMilestones(data.dayResults, store.user.id, seen);
+    if (fresh.length) {
+      const { streak, xp, coins } = fresh[0].snapshot.milestone;
+      store.notify(`🏁 ${streak}-day streak milestone! +${xp} XP, +${coins} coins`);
+    }
+    if (fresh.length || !Array.isArray(saved)) {
+      localStorage.setItem(key, JSON.stringify(mine.map((row) => row.local_date).slice(-60)));
+    }
+  }
 
   function renderCheckIn() {
     if (!checkIn) { checkInRow.replaceChildren(); return; }
@@ -87,6 +110,10 @@ export function mountHome(container, store, { goTo, openCheckIn }) {
       stat("🪙", Number(state.coins).toLocaleString(), "coins", () => goTo("shop")),
       stat("⭐", Number(state.xp).toLocaleString(), "total XP", () => goTo("stats")),
       stat("❄️", String(state.freezes), state.freezes === 1 ? "freeze" : "freezes", () => goTo("shop")));
+    const next = nextMilestone(Number(state.streak));
+    const togo = next.streak - Number(state.streak);
+    milestone.textContent = `🏁 Next streak milestone: ${next.streak} days (${togo} to go) · +${next.xp} XP, +${next.coins} coins`;
+    announceMilestones(data);
 
     egg.hidden = !pets;
     if (pets) {
@@ -150,6 +177,6 @@ export function mountHome(container, store, { goTo, openCheckIn }) {
   const unsubscribe = store.subscribe(render);
   return {
     setCheckIn(status) { checkIn = status; renderCheckIn(); },
-    dispose() { unsubscribe(); goals.dispose(); rivalry.dispose(); },
+    dispose() { unsubscribe(); goals.dispose(); rivalry.dispose(); kudos.dispose(); },
   };
 }

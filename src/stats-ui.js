@@ -3,7 +3,7 @@ import { chart, sparkline } from "./charts.js";
 import { levelProgress } from "./creature.js";
 import { addDays, formatDuration } from "./health.js";
 import {
-  DAILY_GOAL_XP, METRICS, PERIOD_BONUS, dayHit, formatMetric, goalSentence, metricById, progressFor, progressText,
+  DAILY_GOAL_XP, METRICS, PERIOD_BONUS, dayHit, formatMetric, goalSentence, metricById, periodLabel, progressFor, progressText,
 } from "./goals.js";
 import { createSheet } from "./sheet.js";
 import {
@@ -47,7 +47,8 @@ function goalCard(id, icon, title, format, note) {
     const today = ctx.data.state.local_date;
     const periodLine = (period, label) => {
       const progress = progressFor(ctx.data, ctx.userId, id, period, today);
-      return progress ? `${label}: ${formatMetric(id, progress.total)} of ${formatMetric(id, progress.target)} · ${progressText(progress)}` : null;
+      const last = periodLabel(id, period, today).includes("last");
+      return progress ? `${last ? `Last ${period}` : label}: ${formatMetric(id, progress.total)} of ${formatMetric(id, progress.target)} · ${progressText(progress)}` : null;
     };
     const partnerGoal = ctx.partnerId ? goalOf(ctx, id, ctx.partnerId) : null;
     return { headline: average == null ? "No data yet" : `${average} avg`,

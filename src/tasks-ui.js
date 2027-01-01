@@ -3,6 +3,8 @@ import { button, element, errorMessage } from "./ui.js";
 import { reminderControl } from "./reminder-ui.js";
 import { confirmSheet, createSheet } from "./sheet.js";
 import { isWaterTask, openWaterSheet, waterLabel, waterToggle } from "./water-ui.js";
+import { kudosOpportunities, openKudosSheet } from "./kudos-ui.js";
+import { VOID_PRICE } from "./shop-ui.js";
 
 const KIND_LABELS = { daily: "Daily", weekly: "Weekly", x_per_week: "Several times a week", once: "One-time" };
 
@@ -168,6 +170,18 @@ export function openTaskActions(store, task) {
   const voidRelevant = task.kind === "daily" || (task.kind === "once" && task.due_date === data.state.local_date)
     || ((task.kind === "weekly" || task.kind === "x_per_week") && sunday && status.canComplete);
   const actions = element("div", { className: "action-list" });
+  const canToggle = mine && !status.voided && !isWaterTask(store, task) && (status.canComplete || status.completed);
+  if (canToggle) {
+    actions.append(button(status.completed ? "↩️  Mark not done" : "✅  Mark complete", async () => {
+      const result = await store.mutate("set_completion", {
+        p_task_id: task.id, p_completed: !status.completed, p_local_date: data.state.local_date,
+      }, status.completed ? "Task unchecked." : `Nice! “${task.title}” done.`);
+      if (result) sheet.close();
+    }, "action-row"));
+  }
+  for (const item of kudosOpportunities(data, user.id).filter((entry) => entry.task.id === task.id)) {
+    actions.append(button(`👏  Give ${store.nameFor(item.userId)} kudos`, () => { sheet.close(); openKudosSheet(store, item); }, "action-row"));
+  }
   if (mine && isWaterTask(store, task)) {
     actions.append(button("💧  Log water", () => { sheet.close(); openWaterSheet(store); }, "action-row"));
   }
@@ -175,8 +189,8 @@ export function openTaskActions(store, task) {
     actions.append(button("✏️  Edit task", () => { sheet.close(); openTaskForm(store, task); }, "action-row"));
   }
   if (mine && !status.voided && !status.completed && voidRelevant) {
-    actions.append(button(`🛡️  Void for today · 100 coins`, async () => {
-      if (!await confirmSheet("Void this task?", `Spend 100 coins so “${task.title}” doesn't count today. Your streak stays safe.`, "Spend 100 coins")) return;
+    actions.append(button(`🛡️  Void for today · ${VOID_PRICE} coins`, async () => {
+      if (!await confirmSheet("Void this task?", `Spend ${VOID_PRICE} coins so “${task.title}” doesn't count today. Your streak stays safe.`, `Spend ${VOID_PRICE} coins`)) return;
       const request = getPendingRequest(`void:${user.id}:${task.id}:${data.state.local_date}`);
       const result = await store.mutate("void_task", { p_task_id: task.id, p_request_id: request.request,
         p_local_date: data.state.local_date }, "Task voided for today.", request);

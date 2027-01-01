@@ -31,7 +31,7 @@ The public environment variables are:
 
 1. Create a Supabase project on its **Free** plan. Do not enable billing. Create a Google Cloud project, enable the Google Calendar API, configure the OAuth consent screen, and add your two Google accounts as test users when using Google testing mode.
 2. Configure Google as a Supabase Auth provider using its documented callback URL. Add the deployed app URL and local URL to Supabase's allowed redirect URLs. Keep the Google client secret in Supabase's provider settings, never in the app's public configuration.
-3. Using an owner-controlled database session, apply `supabase/migrations/20260101000000_lifelock_core.sql`, then `supabase/migrations/20260101000001_lifelock_settlement_cron.sql`, then `supabase/migrations/20260101000002_lifelock_rewards.sql`, then `supabase/migrations/20260101000006_lifelock_task_times.sql`, then `supabase/calendar/calendar.sql`, then the files in `supabase/push` in the order described by `supabase/push/SETUP.md`, then `supabase/migrations/20260101000003_lifelock_water.sql`, then `supabase/migrations/20260101000004_lifelock_goals.sql`, then `supabase/migrations/20260101000005_lifelock_pets.sql`, and finally `supabase/pets/species.sql` (the pet roster; safe to rerun). Review any warnings; in particular, verify that the `lifelock-settle` cron job exists and actually runs. Applying the files creates database objects and is intended for a new project; do not blindly rerun them.
+3. Using an owner-controlled database session, apply `supabase/migrations/20260101000000_lifelock_core.sql`, then `supabase/migrations/20260101000001_lifelock_settlement_cron.sql`, then `supabase/migrations/20260101000002_lifelock_rewards.sql`, then `supabase/migrations/20260101000006_lifelock_task_times.sql`, then `supabase/calendar/calendar.sql`, then the files in `supabase/push` in the order described by `supabase/push/SETUP.md`, then `supabase/migrations/20260101000003_lifelock_water.sql`, then `supabase/migrations/20260101000004_lifelock_goals.sql`, then `supabase/migrations/20260101000005_lifelock_pets.sql`, then `supabase/pets/species.sql` (the pet roster; safe to rerun), then `supabase/migrations/20260101000007_lifelock_kudos.sql`, `20260101000008_lifelock_full_period_bonuses.sql`, `20260101000009_lifelock_shop_prices.sql` and `20260101000010_lifelock_streak_milestones.sql`. Review any warnings; in particular, verify that the `lifelock-settle` cron job exists and actually runs. Applying the files creates database objects and is intended for a new project; do not blindly rerun them.
 4. As database owner, add the two approved Google emails to the private allowlist. For example, replace the example values **in your private admin session**, not in a committed file:
 
    ```sql
@@ -66,7 +66,7 @@ Four tabs sit at the bottom (Home, Tasks, Calendar, Shop); tap your initials (to
 - **Home**: your favorite pet as companion (or a level creature before your first hatch), streak/coins/XP/freeze totals, **Stats** and **Pets** buttons, the daily check-in, goal rings (Day/Week/Month), your egg's quest, today's checklist, rewards waiting to be enjoyed, your partner's progress and the **Rivalry** scoreboard.
 - **Tasks**: Mine/Everyone, grouped into Daily, Weekly and One-time. One-time and daily tasks can have an optional time: they sort earliest-first and appear as blocks in the calendar's Week/Day schedule. Tap the circle to complete; tap ⋯ for reminder, edit, void or delete.
 - **Stats** (opened from Home): summary cards for XP (you vs partner), coins, task completion, streak, screen time, sleep and steps. Tap a card to open its graph; choose 7/30/90 days; **Customize** hides or reorders cards (saved per device).
-- **Shop**: spend coins on streak freezes (500) and on custom rewards you both create (with price ideas). A bought reward shows under "Rewards to enjoy" until either of you marks it done. Earnings: a first perfect month is about 1,250 coins, and about 2,400 once your streak passes six weeks. The reward form shows how many perfect days a price takes from your current streak.
+- **Shop**: spend coins on streak freezes (100), task voids (50) and custom rewards you both create. **💡 Reward ideas** (Pick dinner, Pick the movie, date night…) sit right in the shop; tap one to add it, then ⋯ to change its price. A bought reward shows under "Rewards to enjoy" until either of you marks it done. Earnings: a first perfect month is about 1,250 coins, and about 2,400 once your streak passes six weeks. **Streak milestones** add small one-time extras on the day your streak reaches 3 (+15 XP, +10 coins), 5 (+20/+15), 10 (+30/+20), 30 (+75/+50), 50 (+100/+75), 100 (+200/+150), 200 (+300/+200) and 365 days (+500/+365), then every 100 days (+300/+200); Home shows the next one. The reward form shows how many perfect days a price takes from your current streak.
 - **Calendar**: **Month**, **Week**, **Day** and **List** views, filtered to **All**, **Events** or **Tasks**. Swipe or use ‹ › to move, **Today** to jump back. Rings show each day's task progress. Tap an event for details and a reminder; tap empty time in Week/Day (or **+**) to add an event or task. **⟳ Update** re-fetches every synced calendar.
 - **Settings**: accent color, health goals, water, which calendars to sync, reminder defaults, name and time zone, sign-out.
 
@@ -79,10 +79,10 @@ In **Settings → Water**, enter weight and height (lb/ft or kg/cm). Lifelock re
 In **Settings → Goals** each person sets one daily target for **water** (cups), **screen time** (a limit), **sleep** and **steps**. The first value is free to choose; changing it afterwards needs the admin password. Rewards:
 
 - **Daily**: +10 XP for each goal hit (screen time at or under the limit).
-- **Weekly** (Mon–Sun): the target is the daily goal × 7. Water, sleep and steps pay as soon as the week's total reaches it; screen time pays once every day is logged and the total stays within the limit. +50 XP and 25 coins.
+- **Weekly** (Mon–Sun): the target is the daily goal × 7. A bonus only pays for a week or month the goal covered from its first day; a goal set mid-period shows "bonus starts next week/month". Water, sleep and steps pay as soon as the week's total reaches it; screen time pays once every day is logged and the total stays within the limit. +50 XP and 25 coins.
 - **Monthly**: same rule over the calendar month. +200 XP and 100 coins.
 
-Days before a goal was first set don't count toward its week or month. A correction that undoes a goal takes the reward back (coins only down to zero), and re-earning never pays twice. Partners can see each other's goals, logged numbers and bonuses. The old monthly step goal (`step_goals`) is carried over once and no longer used.
+Days before a goal was first set don't count toward its week or month. A correction that undoes a goal takes the reward back (coins only down to zero), and re-earning never pays twice. Partners can see each other's goals, logged numbers and bonuses. Because the check-in logs yesterday, on the first day of a week or month the Week/Month rings for screen time, sleep and steps show the previous period, labeled "(last week)" / "(last month)". The old monthly step goal (`step_goals`) is carried over once and no longer used.
 
 ### Pets
 
@@ -96,6 +96,10 @@ Pick an unlocked egg to start raising it. Two kinds of requirements:
 A pet keeps any stage it reached; a Legendary pet is complete. Star any hatched pet as your **favorite companion** to show it on Home. Pets are bragging rights only — they give no XP or coins. Hatch/evolve toasts are shown once per device.
 
 To add or change species, edit `scripts/pets-catalog.mjs`, run `npm run pets:sql`, and rerun the generated `supabase/pets/species.sql` in the SQL Editor.
+
+### Kudos
+
+On Home, the **🎉 Kudos** card lists tasks your partner completed today or yesterday. Tap **👏 Kudos** (or **Give Partner kudos** in a task's ⋯ menu), pick **Medium effort** (+15 XP) or **Big effort** (+30 XP) and add an optional note (up to 280 characters). Each completion can get one kudos from you. Your partner sees a toast and the note on their Kudos card; kudos XP counts toward Rivalry.
 
 ### Rivalry
 
