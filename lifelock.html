@@ -1,0 +1,477 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>LifeLock</title>
+<meta name="claude:search" content="LifeLock is a two-person habit and streak tracker, like a shared Duolingo. Partners add daily, weekly, X-times-a-week, or one-time goals (assigned to one or both people) from a password-gated admin screen; completing every assigned goal in a day triggers confetti and awards XP scaled by streak length, unlocking gear for a little avatar. Includes a password-gated testing mode to simulate different days. Dark, gamified interface with green/gold accents.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+:root{
+  --bg:#0e1116; --card:#171b22; --card2:#1d222b; --text:#eef1f5; --sub:#8b93a1;
+  --green:#34d058; --red:#ef4444; --gold:#f5b942; --accent:#6c8cff; --border:#262b35;
+  color-scheme: dark;
+  box-sizing:border-box;
+  padding-top:env(safe-area-inset-top,0px); padding-bottom:env(safe-area-inset-bottom,0px);
+}
+html{scroll-padding-top:env(safe-area-inset-top,0px); height:100%;}
+*{box-sizing:border-box;}
+body{margin:0;min-height:100%;background:var(--bg);color:var(--text);font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text",system-ui,sans-serif;}
+body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset-top,0px);z-index:10;background:var(--bg);}
+header{position:sticky;top:env(safe-area-inset-top,0px);background:var(--bg);padding:18px 16px 10px;z-index:5;display:flex;justify-content:space-between;align-items:flex-start;}
+h1{margin:0;font-size:22px;letter-spacing:.3px;}
+h1 span{color:var(--gold);}
+.sub{color:var(--sub);font-size:13px;margin-top:2px;}
+.testbadge{color:var(--red);font-weight:600;}
+.gear{background:none;border:none;color:var(--sub);font-size:20px;padding:4px;}
+main{padding:10px 16px 50px;max-width:560px;margin:0 auto;}
+.stats-row{display:flex;gap:10px;margin:14px 0;}
+.stat-card{flex:1;background:var(--card);border:1px solid var(--border);border-radius:16px;padding:14px;}
+.stat-card .name{font-weight:600;font-size:15px;display:flex;align-items:center;gap:6px;}
+.stat-card .you{color:var(--accent);font-size:11px;background:#22283a;padding:2px 6px;border-radius:8px;margin-left:4px;}
+.lvl{font-size:24px;font-weight:700;margin-top:4px;}
+.lvl span{font-size:13px;color:var(--sub);font-weight:400;}
+.xpbar{height:7px;background:#272c36;border-radius:4px;margin-top:8px;overflow:hidden;}
+.xpbar i{display:block;height:100%;background:linear-gradient(90deg,var(--gold),#ffd77a);border-radius:4px;}
+.streakline{margin-top:10px;font-size:13px;color:var(--sub);display:flex;justify-content:space-between;}
+.streakline b{color:var(--green);font-size:15px;}
+.avatar-row{display:flex;align-items:center;gap:10px;margin-top:12px;}
+.avatar{position:relative;width:52px;height:52px;border-radius:50%;background:var(--card2);border:3px solid #4a5160;display:flex;align-items:center;justify-content:center;font-size:26px;flex:none;}
+.avatar .acc{position:absolute;top:-10px;right:-8px;font-size:20px;}
+.ring-3{border-color:#cd7f32;} .ring-5{border-color:#c0c4cc;} .ring-8{border-color:var(--gold);} .ring-12{border-color:#7fd0ff;box-shadow:0 0 10px #7fd0ff66;}
+.gear-row{display:flex;gap:6px;flex-wrap:wrap;}
+.gear-opt{width:30px;height:30px;border-radius:9px;background:var(--card2);border:1px solid var(--border);font-size:15px;display:flex;align-items:center;justify-content:center;opacity:.3;}
+.gear-opt.unlocked{opacity:1;}
+.gear-opt.equipped{border-color:var(--gold);background:#2a2412;}
+.section-title{font-size:13px;text-transform:uppercase;letter-spacing:.08em;color:var(--sub);margin:22px 0 8px;display:flex;justify-content:space-between;align-items:center;}
+.goal{display:flex;align-items:center;gap:12px;background:var(--card);border:1px solid var(--border);border-radius:14px;padding:12px 14px;margin-bottom:8px;}
+.check{width:26px;height:26px;border-radius:50%;border:2px solid #3a4150;flex:none;display:flex;align-items:center;justify-content:center;font-size:14px;transition:.15s;}
+.check.done{background:var(--green);border-color:var(--green);color:#06230f;}
+.goal-body{flex:1;}
+.goal-text{font-size:15px;}
+.goal.done .goal-text{color:var(--sub);text-decoration:line-through;}
+.goal-badge{font-size:11px;color:var(--sub);margin-top:2px;}
+.goal-badge.overdue{color:var(--red);}
+.empty{color:var(--sub);font-size:13px;padding:14px 2px;}
+.toast{position:fixed;left:50%;bottom:calc(24px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);background:var(--gold);color:#241a00;font-weight:600;padding:8px 16px;border-radius:20px;font-size:13px;opacity:0;pointer-events:none;transition:opacity .25s;z-index:30;}
+.toast.show{opacity:1;}
+.setup{max-width:360px;margin:18vh auto 0;text-align:center;padding:0 24px;}
+.setup h2{font-size:20px;}
+.setup p{color:var(--sub);font-size:14px;}
+.namebtn{display:block;width:100%;background:var(--card);border:1px solid var(--border);color:var(--text);font-size:16px;padding:14px;border-radius:14px;margin:10px 0;}
+.namebtn:active{background:var(--card2);}
+.note{color:var(--sub);font-size:11px;text-align:center;margin-top:30px;line-height:1.5;}
+input,select{background:var(--card2);border:1px solid var(--border);border-radius:12px;padding:12px 14px;color:var(--text);font-size:15px;outline:none;}
+button.primary{background:var(--accent);color:#fff;border:none;border-radius:12px;padding:12px 18px;font-size:15px;font-weight:600;}
+.admin-wrap{max-width:560px;margin:0 auto;padding:16px;}
+.pw-box{max-width:320px;margin:16vh auto 0;text-align:center;}
+.pw-box input{width:100%;margin:10px 0;text-align:center;}
+.admin-goal{background:var(--card);border:1px solid var(--border);border-radius:14px;padding:12px 14px;margin-bottom:8px;display:flex;justify-content:space-between;align-items:center;gap:10px;}
+.admin-goal .meta{font-size:12px;color:var(--sub);}
+.del{background:none;border:none;color:var(--red);font-size:18px;}
+.formbox{background:var(--card);border:1px solid var(--border);border-radius:14px;padding:14px;margin-top:16px;display:flex;flex-direction:column;gap:8px;}
+.rowflex{display:flex;gap:8px;}
+.backlink{color:var(--accent);text-decoration:none;font-size:14px;}
+.testbox{background:#2a1414;border:1px solid #5a2a2a;border-radius:14px;padding:14px;margin-top:20px;}
+.testbox h3{margin:0 0 6px;font-size:14px;color:var(--red);}
+.testbox p{color:var(--sub);font-size:12px;margin:4px 0 10px;}
+.testrow{display:flex;gap:8px;align-items:center;margin-bottom:8px;flex-wrap:wrap;}
+button.sec{background:var(--card2);color:var(--text);border:1px solid var(--border);border-radius:10px;padding:10px 14px;font-size:14px;}
+label.switch{display:flex;align-items:center;gap:8px;font-size:13px;}
+</style>
+</head>
+<body>
+<div id="setup" class="setup" style="display:none">
+  <h2>Who's checking in? 🔒</h2>
+  <p>Pick your name — LifeLock remembers it on this device.</p>
+  <div id="namebtns"></div>
+</div>
+
+<div id="mainView" style="display:none">
+<header>
+  <div><h1>Life<span>Lock</span></h1><div class="sub" id="dateLabel"></div></div>
+  <a href="#admin" class="gear" title="Manage goals">⚙️</a>
+</header>
+<main>
+  <div class="stats-row" id="statsRow"></div>
+  <div class="section-title">Today's Goals</div>
+  <div id="goalList"></div>
+  <div class="note">Shared with your partner · updates live<br>Goals are managed from the password-protected admin screen (⚙️) — not from here.<br>XP is awarded once a day, when every goal assigned to you is checked off.</div>
+</main>
+</div>
+
+<div id="adminView" style="display:none">
+  <div id="adminLocked" class="pw-box" style="display:none">
+    <h2 id="pwTitle">Admin Access</h2>
+    <p id="pwSub" class="sub"></p>
+    <input id="pwInput" type="password" placeholder="Password">
+    <input id="pwInput2" type="password" placeholder="Confirm password" style="display:none">
+    <button class="primary" id="pwSubmit" style="width:100%">Unlock</button>
+    <div style="margin-top:14px"><a class="backlink" href="#">← Back to app</a></div>
+  </div>
+  <div id="adminPanel" class="admin-wrap" style="display:none">
+    <div class="section-title">Manage Goals <a class="backlink" href="#">Back to app →</a></div>
+    <div id="adminGoalList"></div>
+    <div class="formbox">
+      <input id="g_text" placeholder="Goal text (e.g. Read 20 minutes)" maxlength="60">
+      <select id="g_assignee">
+        <option value="Both">Both of us</option>
+        <option value="Doug">Doug only</option>
+        <option value="Claire">Claire only</option>
+      </select>
+      <select id="g_type">
+        <option value="daily">Daily</option>
+        <option value="weekly">Weekly (at least once)</option>
+        <option value="weeklyN">X times a week (different days)</option>
+        <option value="once">One-time (specific date)</option>
+      </select>
+      <div class="rowflex" id="g_n_row" style="display:none">
+        <input id="g_n" type="number" min="2" max="6" value="3" style="width:90px">
+        <span class="sub" style="align-self:center">times per week</span>
+      </div>
+      <div class="rowflex" id="g_date_row" style="display:none">
+        <input id="g_date" type="date" style="flex:1">
+      </div>
+      <button class="primary" id="g_add">Add Goal</button>
+    </div>
+    <div class="testbox">
+      <h3>⚠️ Testing Mode (temporary)</h3>
+      <p>Simulates "today" on this device so you can fast-forward through days and check streak/XP/level logic. Writes still go to the same shared data your partner sees — turn this off when you're done.</p>
+      <label class="switch"><input type="checkbox" id="test_toggle"> Simulate a different date</label>
+      <div class="testrow">
+        <input type="date" id="test_date" style="flex:1">
+        <button class="sec" id="test_plus1">+1 Day</button>
+      </div>
+      <div class="testrow">
+        <button class="sec" id="test_reset_date">Reset to real date</button>
+        <button class="sec" id="test_wipe" style="border-color:var(--red);color:var(--red)">Reset my progress</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+<script type="module">
+const USERS = ["Doug","Claire"];
+const ACCESSORIES = [
+  {id:"cap", level:2, emoji:"🧢"},
+  {id:"shades", level:3, emoji:"🕶️"},
+  {id:"bow", level:4, emoji:"🎀"},
+  {id:"crown", level:6, emoji:"👑"},
+  {id:"wings", level:8, emoji:"🪽"},
+  {id:"tophat", level:10, emoji:"🎩"}
+];
+let me = localStorage.getItem("lifelock_user");
+const nameBtns = document.getElementById("namebtns");
+USERS.forEach(n=>{
+  const b=document.createElement("button");
+  b.className="namebtn"; b.textContent=n;
+  b.onclick=()=>{ localStorage.setItem("lifelock_user",n); location.reload(); };
+  nameBtns.appendChild(b);
+});
+
+function fmt(d){ return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0"); }
+function todayStr(){ return fmt(new Date()); }
+function dayBefore(ds){ const d=new Date(ds+"T00:00:00"); d.setDate(d.getDate()-1); return fmt(d); }
+function weekStart(ds){ const d=new Date(ds+"T00:00:00"); const day=(d.getDay()+6)%7; d.setDate(d.getDate()-day); return fmt(d); }
+function levelFor(xp){ return Math.floor(xp/100)+1; }
+function toast(msg){ const t=document.getElementById("toast"); t.textContent=msg; t.classList.add("show"); setTimeout(()=>t.classList.remove("show"),1600); }
+function esc(s){ const d=document.createElement("div"); d.textContent=s; return d.innerHTML; }
+function ringClass(lvl){ if(lvl>=12) return "ring-12"; if(lvl>=8) return "ring-8"; if(lvl>=5) return "ring-5"; if(lvl>=3) return "ring-3"; return ""; }
+async function sha256(str){ const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(str)); return Array.from(new Uint8Array(buf)).map(b=>b.toString(16).padStart(2,"0")).join(""); }
+function currentDate(){ return (localStorage.getItem("lifelock_test_mode")==="1" && localStorage.getItem("lifelock_test_date")) ? localStorage.getItem("lifelock_test_date") : todayStr(); }
+function isTestMode(){ return localStorage.getItem("lifelock_test_mode")==="1"; }
+
+function goalAppliesTo(g, user){ return !g.assignee || g.assignee==="Both" || g.assignee===user; }
+function goalVisible(g, today){ return g.type!=="once" || g.date<=today; }
+function goalActiveForStreak(g, today, doneDates){
+  if(g.type==="daily") return !doneDates.includes(today);
+  if(g.type==="once") return g.date<=today && doneDates.length===0;
+  const ws = weekStart(today);
+  const thisWeek = doneDates.filter(d=>d>=ws);
+  if(g.type==="weekly") return thisWeek.length===0;
+  if(g.type==="weeklyN") return thisWeek.length < (g.n||3) && !doneDates.includes(today);
+  return true;
+}
+function goalBadge(g, today, doneDates){
+  const ws = weekStart(today);
+  const thisWeek = doneDates.filter(d=>d>=ws).length;
+  if(g.type==="weekly") return thisWeek>0 ? "Done this week ✓" : "Needs 1x this week";
+  if(g.type==="weeklyN") return `${thisWeek}/${g.n} this week`;
+  if(g.type==="once"){
+    if(doneDates.length>0) return "Completed ✓";
+    return g.date<today ? "Overdue" : (g.date===today ? "Due today" : "");
+  }
+  return "";
+}
+function confettiBurst(){
+  const colors=['#34d058','#f5b942','#6c8cff','#ef4444','#ffffff'];
+  for(let i=0;i<40;i++){
+    const el=document.createElement('div');
+    el.style.cssText=`position:fixed;top:-10px;left:${Math.random()*100}vw;width:8px;height:14px;background:${colors[i%colors.length]};opacity:.9;z-index:40;border-radius:2px;pointer-events:none;`;
+    const duration = 1800+Math.random()*1200;
+    el.animate([
+      {transform:"translateY(0) rotate(0deg)", opacity:1},
+      {transform:`translateY(100vh) rotate(${720+Math.random()*360}deg)`, opacity:.9}
+    ], {duration, easing:"cubic-bezier(.25,.46,.45,.94)"});
+    document.body.appendChild(el);
+    setTimeout(()=>el.remove(), duration+50);
+  }
+}
+
+// shared module-level state, written by subscriptions, read by render fns from both views
+let DB=null, ME=null;
+let statsCache={}, avatarCache={}, goalsCache=[], completionsCache={};
+
+if(!me){ document.getElementById("setup").style.display="block"; route(); }
+else { route(); }
+window.addEventListener("hashchange", route);
+function route(){
+  const isAdmin = location.hash === "#admin";
+  document.getElementById("mainView").style.display = (!isAdmin && me) ? "block" : "none";
+  document.getElementById("adminView").style.display = isAdmin ? "block" : "none";
+  if(isAdmin) bootAdmin(); else if(me) bootMain();
+}
+
+async function getDb(){ if(!DB) DB = await claude.use("db"); return DB; }
+
+function updateDateLabel(){
+  const d = currentDate();
+  const label = new Date(d+"T00:00:00").toLocaleDateString(undefined,{weekday:"long",month:"long",day:"numeric"});
+  document.getElementById("dateLabel").innerHTML = isTestMode() ? `${label} <span class="testbadge">· TEST</span>` : label;
+}
+function renderStats(){
+  const row = document.getElementById("statsRow"); if(!row) return;
+  const other = USERS.find(u=>u!==ME);
+  row.innerHTML="";
+  [ME, other].forEach(name=>{
+    const s = statsCache[name] || {xp:0,streak:0,longest:0};
+    const av = avatarCache[name] || {equipped:null};
+    const lvl = levelFor(s.xp);
+    const pct = Math.min(100, s.xp % 100);
+    const unlocked = ACCESSORIES.filter(a=>lvl>=a.level);
+    const equippedAcc = unlocked.find(a=>a.id===av.equipped) || null;
+    const card = document.createElement("div");
+    card.className="stat-card";
+    card.innerHTML = `<div class="name">${esc(name)}${name===ME?'<span class="you">YOU</span>':""}</div>
+      <div class="lvl">Lv ${lvl} <span>${s.xp} XP</span></div>
+      <div class="xpbar"><i style="width:${pct}%"></i></div>
+      <div class="streakline"><span>🔥 streak <b>${s.streak}</b></span><span>best ${s.longest}</span></div>
+      <div class="avatar-row">
+        <div class="avatar ${ringClass(lvl)}">🧑${equippedAcc?`<span class="acc">${equippedAcc.emoji}</span>`:""}</div>
+        <div class="gear-row" id="gear_${name}"></div>
+      </div>`;
+    row.appendChild(card);
+    const gearRow = card.querySelector(`#gear_${name}`);
+    ACCESSORIES.forEach(a=>{
+      const isUnlocked = lvl>=a.level;
+      const b=document.createElement("button");
+      b.className="gear-opt"+(isUnlocked?" unlocked":"")+(av.equipped===a.id?" equipped":"");
+      b.textContent=a.emoji;
+      b.title = isUnlocked ? "" : `Unlocks at Lv ${a.level}`;
+      if(name===ME && isUnlocked){
+        b.onclick = async ()=>{ const newEquip = av.equipped===a.id ? null : a.id; await DB.doc("avatar/"+ME).set({equipped:newEquip}); };
+      }
+      gearRow.appendChild(b);
+    });
+  });
+}
+function renderGoals(){
+  const list = document.getElementById("goalList"); if(!list) return;
+  const today = currentDate();
+  const visible = goalsCache.filter(g=>!g.archived && goalVisible(g, today) && goalAppliesTo(g, ME));
+  list.innerHTML="";
+  if(visible.length===0){ list.innerHTML='<div class="empty">No goals assigned to you yet — ask whoever holds the admin password to add some (⚙️).</div>'; return; }
+  visible.forEach(g=>{
+    const c = completionsCache[g.id] || {doneDates:[]};
+    const doneToday = c.doneDates.includes(today);
+    const badge = goalBadge(g, today, c.doneDates);
+    const overdue = g.type==="once" && g.date<today && c.doneDates.length===0;
+    const row = document.createElement("div");
+    row.className="goal"+(doneToday?" done":"");
+    row.innerHTML = `<div class="check${doneToday?" done":""}">${doneToday?"✓":""}</div><div class="goal-body"><div class="goal-text">${esc(g.text)}</div>${badge?`<div class="goal-badge${overdue?" overdue":""}">${badge}</div>`:""}</div>`;
+    row.onclick = ()=>toggleGoal(g);
+    list.appendChild(row);
+  });
+}
+function refreshAll(){ updateDateLabel(); renderGoals(); renderStats(); }
+
+async function toggleGoal(g){
+  const today = currentDate();
+  const c = completionsCache[g.id] || {doneDates:[]};
+  const was = c.doneDates.includes(today);
+  const doneDates = was ? c.doneDates.filter(d=>d!==today) : [...c.doneDates, today];
+  completionsCache[g.id] = {doneDates};
+  renderGoals();
+  await DB.doc("completions/"+ME+"_"+g.id).set({doneDates});
+
+  const prev = statsCache[ME] || {xp:0,streak:0,longest:0,lastDate:null,awardedDate:null,awardedAmount:0};
+  let {xp=0,streak=0,longest=0,lastDate=null,awardedDate=null,awardedAmount=0} = prev;
+
+  const requiredGoals = goalsCache.filter(x=>!x.archived && goalVisible(x,today) && goalAppliesTo(x,ME));
+  const stillActive = requiredGoals.some(x=>{
+    const cd = x.id===g.id ? doneDates : (completionsCache[x.id]?.doneDates||[]);
+    return goalActiveForStreak(x, today, cd);
+  });
+  const allDone = requiredGoals.length>0 && !stillActive;
+
+  if(allDone && lastDate!==today){
+    const prevLvl = levelFor(xp);
+    streak = (lastDate===dayBefore(today)) ? streak+1 : 1;
+    longest = Math.max(longest, streak);
+    const award = 10 + streak;
+    xp += award; awardedDate = today; awardedAmount = award; lastDate = today;
+    confettiBurst();
+    toast(`🎉 Day complete! +${award} XP`);
+    const newLvl = levelFor(xp);
+    if(newLvl>prevLvl){ const un = ACCESSORIES.find(a=>a.level===newLvl); if(un) setTimeout(()=>toast(`Level ${newLvl}! Unlocked ${un.emoji}`), 1700); }
+  } else if(!allDone && lastDate===today){
+    if(awardedDate===today){ xp = Math.max(0, xp-awardedAmount); awardedAmount=0; awardedDate=null; }
+    lastDate = dayBefore(today);
+    streak = Math.max(0, streak-1);
+  }
+  await DB.doc("stats/"+ME).set({xp, streak, longest, lastDate, awardedDate, awardedAmount});
+}
+
+let mainBooted=false, adminBooted=false;
+async function bootMain(){
+  const db = await getDb();
+  if(!db){ toast("Sign in to sync with your partner"); return; }
+  ME = me; DB = db;
+  if(mainBooted){ refreshAll(); return; }
+  mainBooted=true;
+  updateDateLabel();
+  USERS.forEach(name=>{
+    db.doc("stats/"+name).onSnapshot(snap=>{ statsCache[name]=snap.exists?snap.data():{xp:0,streak:0,longest:0,lastDate:null,awardedDate:null,awardedAmount:0}; renderStats(); }, ()=>{});
+    db.doc("avatar/"+name).onSnapshot(snap=>{ avatarCache[name]=snap.exists?snap.data():{equipped:null}; renderStats(); }, ()=>{});
+  });
+  const watched = new Set();
+  db.collection("goals").onSnapshot(snap=>{
+    goalsCache = snap.docs.map(d=>({id:d.id, ...d.data()}));
+    renderGoals();
+    snap.docs.forEach(d=>{
+      if(!watched.has(d.id)){
+        watched.add(d.id);
+        db.doc("completions/"+ME+"_"+d.id).onSnapshot(s=>{ completionsCache[d.id] = s.exists ? s.data() : {doneDates:[]}; renderGoals(); }, ()=>{});
+      }
+    });
+  }, ()=>{});
+}
+
+async function bootAdmin(){
+  const db = await getDb();
+  if(!db){ toast("Sign in required"); return; }
+  DB = db;
+  if(adminBooted){
+    document.getElementById("adminLocked").style.display = sessionStorage.getItem("lifelock_admin_ok")==="1" ? "none":"block";
+    document.getElementById("adminPanel").style.display = sessionStorage.getItem("lifelock_admin_ok")==="1" ? "block":"none";
+    return;
+  }
+  adminBooted=true;
+  const cfgSnap = await db.doc("config/admin").get();
+  const hasPw = cfgSnap.exists && cfgSnap.data().passwordHash;
+  const locked = document.getElementById("adminLocked");
+  const panel = document.getElementById("adminPanel");
+  const unlockedSession = sessionStorage.getItem("lifelock_admin_ok")==="1";
+
+  if(unlockedSession){ showPanel(); }
+  else {
+    locked.style.display="block";
+    document.getElementById("pwTitle").textContent = hasPw ? "Admin Access" : "Set Admin Password";
+    document.getElementById("pwSub").textContent = hasPw ? "Enter the password to manage goals." : "Choose a password to protect goal management.";
+    document.getElementById("pwInput2").style.display = hasPw ? "none" : "block";
+    document.getElementById("pwSubmit").onclick = async ()=>{
+      const p1 = document.getElementById("pwInput").value;
+      if(!hasPw){
+        const p2 = document.getElementById("pwInput2").value;
+        if(!p1 || p1!==p2){ toast("Passwords don't match"); return; }
+        await db.doc("config/admin").set({passwordHash: await sha256(p1)});
+        sessionStorage.setItem("lifelock_admin_ok","1");
+        showPanel();
+      } else {
+        const hash = await sha256(p1);
+        if(hash === cfgSnap.data().passwordHash){ sessionStorage.setItem("lifelock_admin_ok","1"); showPanel(); }
+        else toast("Wrong password");
+      }
+    };
+  }
+
+  function showPanel(){
+    locked.style.display="none"; panel.style.display="block";
+    db.collection("goals").onSnapshot(snap=>{
+      const list = document.getElementById("adminGoalList"); list.innerHTML="";
+      const goals = snap.docs.map(d=>({id:d.id, ...d.data()})).filter(g=>!g.archived);
+      if(goals.length===0){ list.innerHTML='<div class="empty">No goals yet. Add one below.</div>'; }
+      goals.forEach(g=>{
+        const typeMeta = {daily:"Daily", weekly:"Weekly", weeklyN:`${g.n}x per week`, once:`One-time · ${g.date}`}[g.type] || g.type;
+        const row=document.createElement("div"); row.className="admin-goal";
+        row.innerHTML = `<div><div>${esc(g.text)}</div><div class="meta">${typeMeta} · ${g.assignee||"Both"}</div></div><button class="del" title="Delete">✕</button>`;
+        row.querySelector(".del").onclick = async ()=>{ await db.doc("goals/"+g.id).delete(); };
+        list.appendChild(row);
+      });
+    }, ()=>{});
+
+    const typeSel = document.getElementById("g_type");
+    typeSel.onchange = ()=>{
+      document.getElementById("g_n_row").style.display = typeSel.value==="weeklyN" ? "flex" : "none";
+      document.getElementById("g_date_row").style.display = typeSel.value==="once" ? "flex" : "none";
+    };
+    document.getElementById("g_add").onclick = async ()=>{
+      const text = document.getElementById("g_text").value.trim();
+      if(!text){ toast("Enter goal text"); return; }
+      const type = typeSel.value;
+      const payload = {text, type, assignee: document.getElementById("g_assignee").value, createdAt:Date.now(), archived:false};
+      if(type==="weeklyN") payload.n = Math.max(2, Math.min(6, parseInt(document.getElementById("g_n").value)||3));
+      if(type==="once"){
+        const d = document.getElementById("g_date").value;
+        if(!d){ toast("Pick a date"); return; }
+        payload.date = d;
+      }
+      await db.collection("goals").add(payload);
+      document.getElementById("g_text").value="";
+    };
+
+    // testing mode controls
+    const testToggle = document.getElementById("test_toggle");
+    const testDate = document.getElementById("test_date");
+    testToggle.checked = isTestMode();
+    testDate.value = currentDate();
+    testToggle.onchange = ()=>{
+      if(testToggle.checked){
+        if(!localStorage.getItem("lifelock_test_date")) localStorage.setItem("lifelock_test_date", todayStr());
+        localStorage.setItem("lifelock_test_mode","1");
+      } else localStorage.setItem("lifelock_test_mode","0");
+      testDate.value = currentDate();
+      refreshAll();
+    };
+    testDate.onchange = ()=>{
+      localStorage.setItem("lifelock_test_date", testDate.value);
+      localStorage.setItem("lifelock_test_mode","1");
+      testToggle.checked = true;
+      refreshAll();
+    };
+    document.getElementById("test_plus1").onclick = ()=>{
+      const d = new Date(currentDate()+"T00:00:00"); d.setDate(d.getDate()+1);
+      localStorage.setItem("lifelock_test_date", fmt(d));
+      localStorage.setItem("lifelock_test_mode","1");
+      testToggle.checked = true; testDate.value = fmt(d);
+      refreshAll();
+      toast("Advanced to "+fmt(d));
+    };
+    document.getElementById("test_reset_date").onclick = ()=>{
+      localStorage.removeItem("lifelock_test_date");
+      localStorage.setItem("lifelock_test_mode","0");
+      testToggle.checked=false; testDate.value = todayStr();
+      refreshAll();
+      toast("Back to real date");
+    };
+    document.getElementById("test_wipe").onclick = async ()=>{
+      await db.doc("stats/"+ME).set({xp:0,streak:0,longest:0,lastDate:null,awardedDate:null,awardedAmount:0});
+      const goalsSnap = await db.collection("goals").get();
+      for(const d of goalsSnap.docs){ await db.doc("completions/"+ME+"_"+d.id).set({doneDates:[]}); }
+      toast("Your progress was reset");
+    };
+  }
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,563 @@
+// From Lifelock/tests/backend: npm ci && npm test
+const assert = require('node:assert/strict')
+const fs = require('node:fs')
+const path = require('node:path')
+const { PGlite } = require('@electric-sql/pglite')
+const { pgcrypto } = require('@electric-sql/pglite/contrib/pgcrypto')
+
+const migration = path.resolve(__dirname, '../../supabase/migrations/20260101000000_lifelock_core.sql')
+const A = '00000000-0000-0000-0000-000000000001'
+const B = '00000000-0000-0000-0000-000000000002'
+const C = '00000000-0000-0000-0000-000000000003'
+const R1 = '10000000-0000-0000-0000-000000000001'
+const R2 = '10000000-0000-0000-0000-000000000002'
+const R3 = '10000000-0000-0000-0000-000000000003'
+
+async function main () {
+  const db = new PGlite({ extensions: { pgcrypto } })
+  const exec = sql => db.exec(sql)
+  const rows = async sql => (await db.query(sql)).rows
+  const one = async sql => (await rows(sql))[0]
+  const asUser = async id => {
+    await exec(`reset role; set role authenticated; select set_config('request.jwt.claim.sub','${id}',false)`)
+  }
+  const owner = () => exec('reset role')
+  const fails = async (sql, pattern) => {
+    await assert.rejects(() => exec(sql), pattern)
+  }
+
+  await exec(`
+    create role anon; create role authenticated; create role service_role;
+    create schema auth;
+    create table auth.users(id uuid primary key, email text, email_confirmed_at timestamptz, banned_until timestamptz);
+    create table auth.identities(user_id uuid, provider text, identity_data jsonb);
+    create function auth.uid() returns uuid language sql stable as $$
+      select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid
+    $$;
+    grant usage on schema auth to authenticated, service_role;
+    grant execute on function auth.uid() to authenticated, service_role;
+  `)
+  await exec(fs.readFileSync(migration, 'utf8'))
+  await exec(fs.readFileSync(migration.replace('000000_lifelock_core', '000001_lifelock_settlement_cron'), 'utf8'))
+  await exec(`
+    insert into auth.users values
+      ('${A}','a@example.test',now(),null),
+      ('${B}','b@example.test',now(),null),
+      ('${C}','c@example.test',now(),null);
+    insert into auth.identities
+      select id, 'google', jsonb_build_object('email', email, 'email_verified', true) from auth.users;
+    insert into lifelock_private.allowlist values ('a@example.test',true),('b@example.test',true);
+    insert into lifelock_private.admin_secret values (true, extensions.crypt('test password', extensions.gen_salt('bf',12)));
+  `)
+  await asUser(C)
+  assert.equal((await one('select public.is_member() as member')).member, false)
+  await fails("select public.bootstrap_profile('UTC')", /not an approved/)
+  assert.equal((await one('select count(*)::int as n from public.profiles')).n, 0)
+  await asUser(A)
+  assert.equal((await one('select public.is_member() as member')).member, true)
+  await fails(`select public.is_active_member('${A}')`, /permission denied/)
+  await fails("select public.bootstrap_profile('not/a-zone')", /invalid IANA/)
+  await exec("select public.bootstrap_profile('UTC')")
+  assert.equal((await one('select public.my_state() as state')).state.timezone, 'UTC')
+  assert.equal((await one('select public.level_for_xp(250) as level')).level, 3)
+  assert.equal((await one('select public.level_for_xp(249) as level')).level, 2)
+  assert.ok((await one('select public.level_for_xp(9223372036854775807) as level')).level > 1)
+  await asUser(B)
+  await exec("select public.bootstrap_profile('UTC')")
+  await fails('update public.profiles set coins=1000', /permission denied/)
+  await asUser(A)
+  const task = await one(`select (public.save_task(null,'Daily','', 'daily',1,null,'owner',array['${A}'::uuid,'${B}'::uuid])).id as id`)
+  const id = task.id
+  await fails(`select public.set_completion('${id}',true,(now() at time zone 'UTC')::date-1)`, /stale local date/)
+  await exec(`select public.set_completion('${id}',true,(now() at time zone 'UTC')::date)`)
+  await asUser(B)
+  await fails(`select public.save_task('${id}','Changed','','daily',1,null,'shared',array['${B}'::uuid])`, /only the owner/)
+  await exec(`select public.set_completion('${id}',true,(now() at time zone 'UTC')::date)`)
+  await owner()
+  await exec(`update public.profiles set next_settle_date = (now() at time zone 'UTC')::date - 1 where id = '${A}';
+    insert into public.completions(task_id,user_id,local_date,completed)
+    values ('${id}','${A}',(now() at time zone 'UTC')::date - 1,true)`)
+  await asUser(A)
+  assert.equal((await one("select public.settle_my_days() as r")).r.settled, 1)
+  let profile = await one(`select * from public.profiles where id='${A}'`)
+  assert.equal(Number(profile.xp), 11)
+  assert.equal(profile.streak, 1)
+  assert.equal((await one("select public.settle_my_days() as r")).r.settled, 0)
+  await owner()
+  await exec(`update public.profiles set coins=1000 where id='${A}'`)
+  await asUser(A)
+  assert.equal(Number((await one(`select public.buy_freeze('${R1}') as r`)).r.coins), 500)
+  assert.equal(Number((await one(`select public.buy_freeze('${R1}') as r`)).r.coins), 500)
+  await fails(`select public.void_task('${id}','${R1}',(now() at time zone 'UTC')::date)`, /different operation/)
+  await fails(`select public.void_task('${id}','${R2}',(now() at time zone 'UTC')::date-1)`, /stale local date/)
+  assert.equal(Number((await one(`select public.void_task('${id}','${R2}',(now() at time zone 'UTC')::date) as r`)).r.coins), 400)
+  assert.equal(Number((await one(`select public.void_task('${id}','${R3}',(now() at time zone 'UTC')::date) as r`)).r.coins), 400)
+  assert.equal((await one(`select count(*)::int as n from public.ledger where user_id='${A}' and kind='task_void'`)).n, 1)
+  await owner()
+  await exec(`update public.profiles set next_settle_date=(now() at time zone 'UTC')::date+1 where id='${A}'`)
+  await asUser(A)
+  await fails('select public.settle_my_days()', /local date already settled/)
+  await owner()
+  await exec(`update public.profiles set next_settle_date=(now() at time zone 'UTC')::date where id='${A}'`)
+  await asUser(A)
+  assert.equal((await one(`select public.delete_task('${id}','wrong') as r`)).r.reason, 'invalid_password')
+  for (let i = 0; i < 4; i++) await one(`select public.delete_task('${id}','wrong') as r`)
+  assert.equal((await one(`select public.delete_task('${id}','test password') as r`)).r.reason, 'rate_limited')
+  await owner()
+  await exec("update lifelock_private.password_limit set window_started=now()-interval '16 minutes'")
+  await asUser(B)
+  assert.equal((await one(`select public.delete_task('${id}','test password') as r`)).r.deleted, true)
+  const day = await one(`select snapshot from public.day_results where user_id='${A}'`)
+  assert.equal(day.snapshot.tasks[0].title, 'Daily')
+
+  await owner()
+  const screenXp = await one(`select lifelock_private.screen_time_xp(240) a, lifelock_private.screen_time_xp(239) b,
+    lifelock_private.screen_time_xp(180) c, lifelock_private.screen_time_xp(120) d,
+    lifelock_private.screen_time_xp(60) e, lifelock_private.screen_time_xp(0) f, lifelock_private.screen_time_xp(600) g`)
+  assert.deepEqual(Object.values(screenXp).map(Number), [0, 10, 20, 40, 80, 160, 0])
+  await asUser(A)
+  const yesterday = "(now() at time zone 'UTC')::date - 1"
+  const yMonth = `date_trunc('month', ${yesterday})::date`
+  const log = (screen, sleep, steps, date = yesterday) =>
+    one(`select public.submit_health_log(${date}, ${screen}, ${sleep}, ${steps}) as r`)
+  await fails(`select public.set_step_goal((date_trunc('month', now() at time zone 'UTC') + interval '2 months')::date, 8000)`, /can be set/)
+  await fails(`select public.set_step_goal(${yMonth} + 1, 8000)`, /can be set/)
+  await fails(`select public.set_step_goal(${yMonth}, 500)`, /between 1,000/)
+  await fails("select public.submit_health_log((now() at time zone 'UTC')::date, 60, null, null)", /only yesterday/)
+  await fails(`select public.submit_health_log(${yesterday}, null, null, 9000)`, /step goal/)
+  await fails(`select public.submit_health_log(${yesterday}, null, null, null)`, /at least one/)
+  await exec(`select public.set_step_goal(${yMonth}, 8000)`)
+  await fails(`select public.set_step_goal(${yMonth}, 1000)`, /already set/)
+  const xpBefore = Number((await one(`select xp from public.profiles where id='${A}'`)).xp)
+  let health = (await log(60, null, null)).r
+  assert.equal(Number(health.xp_earned), 80)
+  health = (await log(60, 480, 9000)).r
+  assert.equal(Number(health.xp_earned), 35)
+  assert.equal(Number(health.step_bonus_xp), 0)
+  assert.deepEqual([health.screen_minutes, health.sleep_minutes, health.steps, health.step_goal], [60, 480, 9000, 8000])
+  assert.equal(Number((await log(60, null, null)).r.xp_earned), 0)
+  await fails(`select public.submit_health_log(${yesterday}, 30, null, null)`, /cannot be changed/)
+  assert.equal(Number((await one(`select xp from public.profiles where id='${A}'`)).xp), xpBefore + 115)
+  assert.equal((await one(`select sum(xp_delta)::int as n from public.ledger where user_id='${A}' and kind='health_reward'`)).n, 115)
+  const correct = (screen, sleep, steps, password, date = yesterday) =>
+    one(`select public.correct_health_log(${date}, ${screen}, ${sleep}, ${steps}, '${password}') as r`)
+  assert.equal((await correct(200, null, null, 'wrong')).r.reason, 'invalid_password')
+  assert.equal((await one(`select screen_minutes from public.health_logs where user_id='${A}'`)).screen_minutes, 60)
+  await fails(`select public.correct_health_log(${yesterday} - 7, 200, null, null, 'test password')`, /last 7 days/)
+  await fails(`select public.correct_health_log(${yesterday} - 1, 200, null, null, 'test password')`, /nothing was logged/)
+  await fails(`select public.correct_health_log(${yesterday}, null, null, null, 'test password')`, /at least one/)
+  // 3h20m screen time now earns 15 instead of 80, and 7,000 steps misses the 8,000 goal.
+  health = (await correct(200, null, 7000, 'test password')).r
+  assert.equal(health.updated, true)
+  assert.equal(Number(health.xp_change), -75)
+  assert.deepEqual([health.screen_minutes, health.sleep_minutes, health.steps], [200, 480, 7000])
+  assert.deepEqual([health.screen_xp, health.sleep_xp, health.steps_xp].map(Number), [15, 25, 0])
+  assert.equal(Number((await one(`select xp from public.profiles where id='${A}'`)).xp), xpBefore + 40)
+  assert.equal((await one(`select sum(xp_delta)::int as n from public.ledger where user_id='${A}' and kind='health_reward'`)).n, 40)
+  // Every other day this month logs 8,000 (one day 8,500), leaving yesterday's 7,000 just
+  // short of 8,000 x days; correcting yesterday up to 8,000 crosses the target.
+  await owner()
+  await exec(`insert into public.health_logs(user_id, local_date, steps, step_goal)
+    select '${A}', d::date, case when d::date = ${yMonth} + (${yesterday} = ${yMonth})::int then 8500 else 8000 end, 8000
+    from generate_series(${yMonth}, ${yMonth} + interval '1 month' - interval '1 day', interval '1 day') d
+    where d::date <> ${yesterday}`)
+  await asUser(A)
+  health = (await correct(null, null, 8000, 'test password')).r
+  assert.equal(Number(health.xp_change), 110)
+  assert.equal(Number((await one(`select bonus_xp from public.step_goals where user_id='${A}'`)).bonus_xp), 100)
+  health = (await correct(null, null, 7499, 'test password')).r
+  assert.equal(Number(health.xp_change), -110)
+  assert.equal(Number((await one(`select bonus_xp from public.step_goals where user_id='${A}'`)).bonus_xp), 0)
+  health = (await correct(null, null, 7500, 'test password')).r
+  assert.equal(Number(health.xp_change), 100)
+  assert.equal(Number((await one(`select xp from public.profiles where id='${A}'`)).xp), xpBefore + 140)
+  await owner()
+  assert.equal((await one('select failures from lifelock_private.password_limit')).failures, 0)
+  await asUser(A)
+  await fails(`insert into public.health_logs(user_id, local_date) values ('${A}', '2020-01-01')`, /permission denied/)
+  await fails(`insert into public.step_goals(user_id, month, goal) values ('${A}', '2020-01-01', 1000)`, /permission denied/)
+  await asUser(B)
+  assert.equal((await one('select count(*)::int as n from public.health_logs')).n, 0)
+  assert.equal((await one('select count(*)::int as n from public.step_goals')).n, 0)
+  await exec(`select public.set_step_goal(${yMonth}, 20000)`)
+  assert.equal(Number((await one(`select public.submit_health_log(${yesterday}, 300, 450, 19999) as r`)).r.xp_earned), 25)
+  await owner()
+  await exec("update lifelock_private.allowlist set enabled=false where email='a@example.test'")
+  await asUser(A)
+  assert.equal((await one('select public.is_member() as member')).member, false)
+  await fails('select public.settle_my_days()', /not an approved/)
+  await owner()
+  await exec(`
+    truncate public.ledger, public.day_results, public.task_voids, public.completions,
+      public.task_assignments, public.tasks, lifelock_private.requests, public.profiles cascade;
+    insert into public.profiles(id,timezone,streak,xp,coins,freezes,next_settle_date)
+      values ('${A}','America/Los_Angeles',6,99,0,1,'2024-12-29');
+    insert into public.tasks(id,created_by,title,kind,target,visibility)
+      values ('20000000-0000-0000-0000-000000000001','${A}','Weekly','x_per_week',2,'shared');
+    insert into public.task_assignments values ('20000000-0000-0000-0000-000000000001','${A}');
+    insert into public.completions(task_id,user_id,local_date)
+      values ('20000000-0000-0000-0000-000000000001','${A}','2024-12-28');
+  `)
+  await exec(`select lifelock_private.settle_user('${A}', 1)`)
+  let result = await one(`select * from public.day_results where user_id='${A}' and local_date='2024-12-29'`)
+  assert.equal(result.outcome, 'frozen')
+  assert.equal(result.streak, 6)
+  assert.equal(Number(result.xp_awarded), 0)
+  await exec(`select lifelock_private.settle_user('${A}', 2)`)
+  result = await one(`select * from public.day_results where user_id='${A}' and local_date='2024-12-30'`)
+  assert.equal(Number(result.xp_awarded), 67)
+  assert.equal(result.snapshot.leveled_up, true)
+  result = await one(`select * from public.day_results where user_id='${A}' and local_date='2024-12-31'`)
+  assert.equal(Number(result.xp_awarded), 36)
+  assert.equal(result.multiplier, 2)
+  assert.equal((await one('select public.level_for_xp(250) as level')).level, 3)
+  await exec(`insert into public.task_voids(task_id,user_id,local_date)
+    values ('20000000-0000-0000-0000-000000000001','${A}','2025-01-01');
+    select lifelock_private.settle_user('${A}', 1)`)
+  result = await one(`select * from public.day_results where user_id='${A}' and local_date='2025-01-01'`)
+  assert.equal(result.outcome, 'preserved')
+  assert.equal(result.streak, 8)
+  await exec(`
+    insert into public.tasks(id,created_by,title,kind,target,due_date,visibility)
+      values ('20000000-0000-0000-0000-000000000002','${A}','One-time','once',1,'2025-01-02','shared');
+    insert into public.task_assignments values ('20000000-0000-0000-0000-000000000002','${A}');
+    insert into public.completions(task_id,user_id,local_date)
+      values ('20000000-0000-0000-0000-000000000002','${A}','2024-12-31');
+    select lifelock_private.settle_user('${A}', 1);
+  `)
+  result = await one(`select * from public.day_results where user_id='${A}' and local_date='2025-01-02'`)
+  assert.equal(result.outcome, 'rewarded')
+  assert.equal(result.snapshot.tasks.find(t => t.title === 'One-time').completed, true)
+  await exec(`
+    update public.tasks set due_date='2025-01-03' where title='One-time';
+    insert into public.completions(task_id,user_id,local_date,completed)
+      values ('20000000-0000-0000-0000-000000000002','${A}','2025-01-03',false);
+    select lifelock_private.settle_user('${A}', 2);
+  `)
+  result = await one(`select * from public.day_results where user_id='${A}' and local_date='2025-01-03'`)
+  assert.equal(result.outcome, 'missed')
+  result = await one(`select * from public.day_results where user_id='${A}' and local_date='2025-01-04'`)
+  assert.equal(result.outcome, 'rewarded')
+  assert.equal(result.streak, 1)
+  await exec(`insert into public.task_voids(task_id,user_id,local_date)
+    values ('20000000-0000-0000-0000-000000000001','${A}','2025-01-05');
+    select lifelock_private.settle_user('${A}', 1)`)
+  result = await one(`select * from public.day_results where user_id='${A}' and local_date='2025-01-05'`)
+  assert.equal(result.outcome, 'preserved')
+  assert.equal(result.streak, 1)
+  const dst = await one(`select
+    ('2024-03-10 07:59:00+00'::timestamptz at time zone 'America/Los_Angeles')::date::text as before_midnight,
+    ('2024-03-10 08:00:00+00'::timestamptz at time zone 'America/Los_Angeles')::date::text as after_midnight,
+    extract(hour from ('2024-03-10 10:00:00+00'::timestamptz at time zone 'America/Los_Angeles'))::int as spring_hour`)
+  assert.deepEqual(dst, { before_midnight: '2024-03-09', after_midnight: '2024-03-10', spring_hour: 3 })
+  const late = '20000000-0000-0000-0000-000000000003'
+  await owner()
+  await exec(`
+    update lifelock_private.allowlist set enabled=true;
+    update public.profiles set timezone='UTC', streak=5, freezes=0,
+      next_settle_date=(now() at time zone 'UTC')::date-2 where id='${A}';
+    delete from public.task_assignments;
+    insert into public.tasks(id,created_by,title,kind,target,due_date,visibility)
+      values ('${late}','${A}','Overdue','once',1,(now() at time zone 'UTC')::date-2,'shared');
+    insert into public.task_assignments values ('${late}','${A}');
+  `)
+  await asUser(A)
+  const complete = done => exec(`select public.set_completion('${late}',${done},(now() at time zone 'UTC')::date)`)
+  const history = () => rows(`select local_date = (now() at time zone 'UTC')::date as today, completed, completed_at
+    from public.completions where task_id='${late}'`)
+  const closed = () => rows(`select * from public.day_results where user_id='${A}'
+    and local_date >= (now() at time zone 'UTC')::date-2 order by local_date`)
+  const balances = () => one(`select streak, xp, coins from public.profiles where id='${A}'`)
+  await complete(false)
+  assert.equal((await history()).length, 0)
+  const before = { days: await closed(), balances: await balances() }
+  assert.equal(before.days[0].outcome, 'missed')
+  await complete(true)
+  const first = await history()
+  assert.deepEqual(first.map(r => [r.today, r.completed]), [[true, true]])
+  await complete(true)
+  assert.deepEqual(await history(), first)
+  assert.deepEqual({ days: await closed(), balances: await balances() }, before)
+  await complete(false)
+  assert.deepEqual((await history()).map(r => r.completed), [false])
+  await complete(true)
+  await owner()
+  await exec(`update public.completions set local_date=local_date-1 where task_id='${late}'`)
+  await asUser(A)
+  await complete(true)
+  assert.deepEqual((await history()).map(r => r.today), [false])
+
+  await owner()
+  const tz = (await one("select case when extract(isodow from now() at time zone 'Etc/GMT+12')=1 then 'Pacific/Kiritimati' else 'Etc/GMT+12' end as tz")).tz
+  const today = `(now() at time zone '${tz}')::date`
+  const monday = `date_trunc('week', now() at time zone '${tz}')::date`
+  const W1 = '20000000-0000-0000-0000-000000000004'
+  const W2 = '20000000-0000-0000-0000-000000000005'
+  await exec(`update public.profiles set timezone='${tz}', next_settle_date=${today} where id='${A}';
+    insert into public.tasks(id,created_by,title,kind,target,visibility) values
+      ('${W1}','${A}','Once a week','weekly',1,'shared'),('${W2}','${A}','Twice','x_per_week',2,'shared');
+    insert into public.task_assignments values ('${W1}','${A}'),('${W2}','${A}');
+    insert into public.completions(task_id,user_id,local_date) values
+      ('${W1}','${A}',${monday}),('${W2}','${A}',${monday}-1)`)
+  await asUser(A)
+  const set = (t, done) => exec(`select public.set_completion('${t}',${done},${today})`)
+  await assert.rejects(() => set(W1, true), /weekly target already reached/)
+  await set(W1, false)
+  await set(W2, true)
+  await set(W2, true)
+  await owner()
+  await exec(`update public.tasks set target=1 where id='${W2}'`)
+  await asUser(A)
+  await set(W2, true)
+  await set(W2, false)
+  await set(W2, true)
+  await owner()
+  await exec(`insert into public.completions(task_id,user_id,local_date) values ('${W2}','${A}',${monday})
+    on conflict do nothing; update public.completions set completed=false where task_id='${W2}' and local_date=${today}`)
+  await asUser(A)
+  await assert.rejects(() => set(W2, true), /weekly target already reached/)
+  await fails('select lifelock_private.settle_due_members()', /permission denied/)
+  await owner()
+  await exec(`select set_config('request.jwt.claim.sub','',false);
+    update public.profiles set timezone='UTC', next_settle_date=(now() at time zone 'UTC')::date+5 where id='${A}';
+    insert into public.profiles(id,timezone,next_settle_date)
+      values ('${B}','UTC',(now() at time zone 'UTC')::date-3)`)
+  const sweep = async () => (await one('select lifelock_private.settle_due_members(2) as r')).r
+  const run = await sweep()
+  assert.equal(run.settled, 2)
+  assert.deepEqual(run.failed.map(f => f.user_id), [A])
+  assert.equal((await sweep()).settled, 1)
+  assert.equal((await sweep()).settled, 0)
+
+  const H = '20000000-0000-0000-0000-000000000009'
+  await exec(`
+    delete from public.task_assignments where user_id='${A}';
+    update public.profiles set timezone='UTC', streak=0, xp=90, next_settle_date='2025-02-01' where id='${A}';
+    insert into public.ledger(user_id, local_date, kind, xp_delta) values ('${A}','2025-02-01','health_reward',30);
+    update public.profiles set xp=120 where id='${A}';
+    insert into public.tasks(id,created_by,title,kind,target,visibility) values ('${H}','${A}','Daily H','daily',1,'shared');
+    insert into public.task_assignments values ('${H}','${A}');
+    insert into public.completions(task_id,user_id,local_date) values ('${H}','${A}','2025-02-01'),('${H}','${A}','2025-02-02');
+    select lifelock_private.settle_user('${A}', 2);`)
+  result = await one(`select * from public.day_results where user_id='${A}' and local_date='2025-02-01'`)
+  assert.equal(result.snapshot.leveled_up, true, 'health XP earned on a day counts toward that day level-up')
+  result = await one(`select * from public.day_results where user_id='${A}' and local_date='2025-02-02'`)
+  assert.equal(result.multiplier, 2)
+
+  await exec(fs.readFileSync(migration.replace('000000_lifelock_core', '000002_lifelock_rewards'), 'utf8'))
+  await exec(`delete from public.task_assignments where user_id='${A}';
+    update public.profiles set timezone='UTC', coins=350, next_settle_date=(now() at time zone 'UTC')::date where id='${A}'`)
+  await asUser(A)
+  await fails("select public.save_reward(null,'Pick dinner','🍕',5)", /check constraint/)
+  const reward = (await one("select (public.save_reward(null,'  Pick dinner ','🍕',300)).*"))
+  assert.equal(reward.title, 'Pick dinner')
+  const R4 = '10000000-0000-0000-0000-000000000004'
+  const bought = (await one(`select public.buy_reward('${reward.id}','${R4}') as r`)).r
+  assert.equal(Number(bought.coins), 50)
+  assert.deepEqual((await one(`select public.buy_reward('${reward.id}','${R4}') as r`)).r, bought, 'buy_reward is idempotent')
+  await fails(`select public.buy_reward('${reward.id}','10000000-0000-0000-0000-000000000005')`, /insufficient coins/)
+  assert.equal(Number((await one(`select coin_delta from public.ledger where kind='reward_purchase'`)).coin_delta), -300)
+  await asUser(B)
+  assert.equal((await one('select count(*)::int as n from public.reward_purchases where fulfilled_at is null')).n, 1)
+  await exec(`select public.fulfill_reward('${bought.purchase_id}')`)
+  await fails(`select public.fulfill_reward('${bought.purchase_id}')`, /already fulfilled/)
+  await fails('update public.rewards set price = 10', /permission denied/)
+  await exec(`select public.archive_reward('${reward.id}')`)
+  await asUser(A)
+  await fails(`select public.buy_reward('${reward.id}','10000000-0000-0000-0000-000000000006')`, /reward not found/)
+  await asUser(C)
+  assert.equal((await one('select count(*)::int as n from public.rewards')).n, 0)
+
+  await owner()
+  await exec(fs.readFileSync(migration.replace('000000_lifelock_core', '000003_lifelock_water'), 'utf8'))
+  assert.equal(Number((await one('select lifelock_private.water_goal(68, 167.6) as g')).g), 10.5)
+  await asUser(A)
+  const waterDay = "(now() at time zone 'UTC')::date"
+  await fails(`select public.log_water(${waterDay}, 1, 'add')`, /weight and height/)
+  await fails("select public.save_water_settings(10, 170, 'imperial', null)", /invalid water settings/)
+  let water = (await one("select public.save_water_settings(68, 167.6, 'imperial', null) as r")).r
+  assert.equal(Number(water.goal_cups), 10.5)
+  const waterTask = water.task_id
+  assert.equal((await one(`select kind, visibility from public.tasks where id='${waterTask}'`)).kind, 'daily')
+  assert.equal((await one(`select count(*)::int as n from public.task_assignments where task_id='${waterTask}' and user_id='${A}'`)).n, 1)
+  await fails(`select public.log_water(${waterDay}-1, 1, 'add')`, /stale local date/)
+  let logged = (await one(`select public.log_water(${waterDay}, 4, 'add') as r`)).r
+  assert.equal(Number(logged.cups), 4)
+  assert.equal(logged.completed, false)
+  logged = (await one(`select public.log_water(${waterDay}, 6.5, 'add') as r`)).r
+  assert.equal(logged.completed, true, 'reaching the goal checks off the water task')
+  assert.equal((await one(`select completed from public.completions where task_id='${waterTask}' and user_id='${A}' and local_date=${waterDay}`)).completed, true)
+  logged = (await one(`select public.log_water(${waterDay}, -0.5, 'add') as r`)).r
+  assert.equal(logged.completed, false, 'dropping below the goal unchecks it')
+  water = (await one("select public.save_water_settings(68, 167.6, 'metric', 8) as r")).r
+  assert.equal(water.task_id, waterTask, 'saving again keeps the same task')
+  assert.equal((await one(`select completed from public.completions where task_id='${waterTask}' and user_id='${A}' and local_date=${waterDay}`)).completed, true, 'a lower custom goal re-checks the task')
+  assert.equal(Number((await one(`select public.log_water(${waterDay}, 0, 'set') as r`)).r.cups), 0)
+  assert.equal(Number((await one(`select public.log_water(${waterDay}, -5, 'add') as r`)).r.cups), 0, 'totals never go negative')
+  assert.equal(Number((await one('select public.my_water_settings() as r')).r.weight_kg), 68)
+  await asUser(B)
+  await fails('select weight_kg from public.water_settings', /permission denied/)
+  assert.equal(Number((await one(`select goal_cups from public.water_settings where user_id='${A}'`)).goal_cups), 8)
+  assert.equal((await one('select public.my_water_settings() as r')).r, null)
+
+  await owner()
+  await exec(`insert into public.step_goals(user_id, month, goal) values ('${B}', '2024-01-01', 9000), ('${B}', '2024-02-01', 20000)`)
+  await exec(fs.readFileSync(migration.replace('000000_lifelock_core', '000004_lifelock_goals'), 'utf8'))
+  assert.equal(Number((await one(`select daily_target from public.health_goals where user_id='${A}' and metric='water'`)).daily_target), 8, 'existing water goal carries over')
+  assert.equal(Number((await one(`select daily_target from public.health_goals where user_id='${B}' and metric='steps'`)).daily_target), 20000, 'existing step goal carries over')
+  await exec(`delete from public.health_logs where user_id='${A}'; delete from public.health_goals where user_id='${A}' and metric <> 'water'`)
+  const profileOf = async id => one(`select xp::int, coins::int from public.profiles where id='${id}'`)
+  await asUser(A)
+  await fails("select public.set_health_goal('steps', 500)", /between 1,000/)
+  await fails("select public.set_health_goal('water', 9)", /locked/)
+  await exec("select public.set_health_goal('steps', 8000)")
+  await fails("select public.set_health_goal('steps', 9000)", /locked/)
+  await fails(`select public.submit_health_log(${yesterday}, 100, null, null)`, /screen time goal/)
+  await exec("select public.set_health_goal('screen', 120); select public.set_health_goal('sleep', 420)")
+  health = (await log(100, 480, 7000)).r
+  assert.equal(Number(health.xp_earned), 20, 'screen under the limit and enough sleep earn 10 XP each; missed steps earn 0')
+  assert.deepEqual([health.screen_goal, health.sleep_goal, health.step_goal], [120, 420, 8000])
+
+  await owner()
+  await exec(`update public.health_goals set started_on='2024-01-01' where user_id='${A}';
+    update public.profiles set coins=0 where id='${A}';
+    insert into public.health_logs(user_id, local_date, steps, step_goal, screen_minutes, screen_goal)
+    select '${A}', d::date, 8000, 8000, 100, 120 from generate_series('2024-01-01'::date, '2024-01-06'::date, interval '1 day') d`)
+  const sync = async (metric, day) => (await one(`select lifelock_private.sync_goal_periods('${A}', '${metric}', '${day}', ${waterDay}) as r`)).r
+  assert.deepEqual(await sync('steps', '2024-01-06'), [], 'six of seven days is short of the weekly target')
+  assert.deepEqual(await sync('screen', '2024-01-06'), [], 'screen time waits for the whole week')
+  await exec(`insert into public.health_logs(user_id, local_date, steps, step_goal, screen_minutes, screen_goal)
+    values ('${A}', '2024-01-07', 8000, 8000, 100, 120)`)
+  let start = await profileOf(A)
+  let changes = await sync('steps', '2024-01-07')
+  assert.deepEqual(changes.map(c => [c.period, c.change, c.xp, c.coins]), [['week', 'earned', 50, 25]])
+  changes = await sync('screen', '2024-01-07')
+  assert.deepEqual(changes.map(c => [c.period, c.change]), [['week', 'earned']])
+  assert.deepEqual(await profileOf(A), { xp: start.xp + 100, coins: start.coins + 50 })
+  await exec(`update public.health_logs set screen_minutes=300 where user_id='${A}' and local_date='2024-01-07'`)
+  assert.deepEqual((await sync('screen', '2024-01-07')).map(c => [c.change, c.xp, c.coins]), [['revoked', -50, -25]])
+  await exec(`update public.profiles set coins=10 where id='${A}';
+    update public.health_logs set steps=0 where user_id='${A}' and local_date='2024-01-07'`)
+  assert.deepEqual((await sync('steps', '2024-01-07')).map(c => [c.change, c.coins]), [['revoked', -10]], 'coins never go negative')
+  await exec(`update public.health_logs set steps=8000 where user_id='${A}' and local_date='2024-01-07'`)
+  assert.deepEqual((await sync('steps', '2024-01-07')).map(c => [c.change, c.coins]), [['earned', 10]], 're-earning only returns what was taken back')
+  await exec(`insert into public.health_logs(user_id, local_date, steps, step_goal)
+    select '${A}', d::date, 8000, 8000 from generate_series('2024-01-08'::date, '2024-01-31'::date, interval '1 day') d`)
+  assert.deepEqual((await sync('steps', '2024-01-31')).map(c => [c.period, c.xp, c.coins]), [['month', 200, 100]], 'a week running into February is not complete yet')
+
+  await asUser(A)
+  let watered = (await one(`select public.log_water(${waterDay}, 8, 'set') as r`)).r
+  assert.deepEqual(watered.bonuses.filter(c => c.period === 'day').map(c => c.xp), [10], 'hitting the water goal earns 10 XP')
+  watered = (await one(`select public.log_water(${waterDay}, -1, 'add') as r`)).r
+  assert.deepEqual(watered.bonuses.filter(c => c.period === 'day').map(c => c.xp), [-10], 'undoing cups takes it back')
+  assert.equal((await one(`select public.admin_set_health_goal('water', 6, 'wrong') as r`)).r.updated, false)
+  const adminGoal = (await one(`select public.admin_set_health_goal('water', 6, 'test password') as r`)).r
+  assert.equal(adminGoal.updated, true)
+  assert.deepEqual(adminGoal.bonuses.filter(c => c.period === 'day').map(c => c.xp), [10], 'a lower goal re-scores today')
+  assert.equal(Number((await one(`select goal_cups from public.water_settings where user_id='${A}'`)).goal_cups), 6)
+  water = (await one("select public.save_water_settings(70, 170, 'metric', 12) as r")).r
+  assert.equal(Number(water.goal_cups), 6, 'weight changes do not unlock the goal')
+  assert.equal(Number((await one(`select public.admin_set_health_goal('steps', 9000, 'test password') -> 'goal' ->> 'daily_target' as g`)).g), 9000)
+  await asUser(B)
+  assert.ok((await one(`select count(*)::int as n from public.health_logs where user_id='${A}'`)).n > 0, 'partners see each other')
+  assert.equal((await one(`select count(*)::int as n from public.health_goals where user_id='${A}'`)).n, 4)
+  await fails(`update public.health_goals set daily_target=1 where user_id='${A}'`, /permission denied/)
+
+  await owner()
+  await exec(fs.readFileSync(migration.replace('000000_lifelock_core', '000005_lifelock_pets'), 'utf8'))
+  await exec(fs.readFileSync(path.resolve(__dirname, '../../supabase/pets/species.sql'), 'utf8'))
+  await exec(fs.readFileSync(path.resolve(__dirname, '../../supabase/pets/species.sql'), 'utf8'))
+  assert.ok((await one('select count(*)::int as n from public.pet_species')).n >= 50, 'species seed is re-runnable')
+  const petDay = "(now() at time zone 'UTC')::date"
+  const overview = async () => (await one('select public.pet_overview() as r')).r
+  const petOf = async species => one(`select stage, questing, favorite, quest_started_on::text as started from public.pets where user_id='${B}' and species_id='${species}'`)
+  await exec(`delete from public.water_logs where user_id='${B}'`)
+  await asUser(B)
+  let pets = await overview()
+  assert.equal(pets.members.length, 2)
+  const mine = pets.members.find(m => m.user_id === B)
+  assert.equal(mine.unlocks.chick.met, true, 'common eggs start unlocked')
+  assert.equal(mine.unlocks.dragon.met, false)
+  assert.deepEqual(mine.unlocks.dragon.criteria.map(c => c.type), ['level', 'pets', 'species'])
+  await fails("select public.choose_egg('dragon')", /still locked/)
+  await exec("select public.choose_egg('chick')")
+  await fails("select public.choose_egg('chick')", /already raising/)
+  await fails("select public.set_favorite_pet('chick')", /hatch this pet first/)
+  await owner()
+  await exec(`insert into public.water_logs(user_id, local_date, cups, goal_cups) values ('${B}', ${petDay}, 25, 8)`)
+  await asUser(B)
+  pets = await overview()
+  assert.deepEqual(pets.events.map(e => [e.species_id, e.from, e.to]), [['chick', 0, 1]], '20 cups hatches the chick')
+  assert.deepEqual(pets.members.find(m => m.user_id === B).quest.tiers.map(t => t.met), [true, false, false])
+  assert.equal((await petOf('chick')).favorite, true, 'the first hatched pet becomes the favorite')
+  const switched = (await one("select public.choose_egg('cat') as r")).r
+  assert.equal(switched.previous, 'chick')
+  assert.deepEqual(await petOf('chick'), { stage: 1, questing: false, favorite: true, started: (await petOf('chick')).started })
+  await exec("select public.choose_egg('chick')")
+  const stretches = async () => (await one(`select coalesce(json_agg(json_build_array(species_id, ended_on is null) order by species_id), '[]') as r
+    from public.pet_quests where user_id='${B}'`)).r
+  assert.deepEqual(await stretches(), [['chick', true]], 'switching back the same day leaves one stretch and hands today over')
+  await owner()
+  await exec(`update public.water_logs set cups=60 where user_id='${B}';
+    insert into public.water_logs(user_id, local_date, cups, goal_cups) values ('${B}', ${petDay} - 1, 60, 8)`)
+  await asUser(B)
+  assert.deepEqual((await overview()).events.map(e => [e.from, e.to]), [[1, 2]], 'only cups while raising it count')
+  await owner()
+  await exec(`update public.pet_quests set started_on = ${petDay} - 1 where user_id='${B}' and species_id='chick'`)
+  await asUser(B)
+  assert.deepEqual((await overview()).events.map(e => [e.from, e.to]), [[2, 3]])
+  assert.deepEqual(await petOf('chick'), { stage: 3, questing: false, favorite: true, started: (await petOf('chick')).started })
+  assert.equal((await overview()).members.find(m => m.user_id === B).quest, null, 'a legendary pet ends the quest')
+  await fails("select public.choose_egg('chick')", /already legendary/)
+  await exec("select public.choose_egg('frog')")
+  assert.equal((await one(`select (ended_on = ${petDay} - 1) as ok from public.pet_quests where user_id='${B}' and species_id='chick'`)).ok, true,
+    'the legendary pet hands today to the next egg')
+  await owner()
+  await exec(`insert into public.goal_bonuses(user_id, metric, period, period_start, xp)
+      select '${B}', m, 'month', '2024-03-01', 0 from unnest(array['water','screen','sleep','steps']) m;
+    insert into public.water_logs(user_id, local_date, cups, goal_cups)
+      select '${B}', d::date, 8, 8 from generate_series('2024-03-01'::date, '2024-03-16'::date, interval '1 day') d;
+    insert into public.health_logs(user_id, local_date, screen_minutes, screen_goal, sleep_minutes, sleep_goal, steps, step_goal)
+      select '${B}', d::date, 60, 120, 480, 420, 9000, 8000 from generate_series('2024-03-01'::date, '2024-03-16'::date, interval '1 day') d`)
+  const value = async (criterion, species = null, since = null) =>
+    Number((await one(`select lifelock_private.pet_value('${B}', '${JSON.stringify(criterion)}', ${species ? `'${species}'` : 'null'},
+      ${since ? `'${since}'` : 'null'}, '2024-03-31') as v`)).v)
+  assert.equal(await value({ type: 'all_goal_days', n: 1 }), 16)
+  assert.equal(await value({ type: 'all_goal_months', n: 1 }), 1)
+  assert.equal(await value({ type: 'perfect_month', days: 15, n: 1 }), 1, 'a full month with 15+ perfect days')
+  assert.equal(await value({ type: 'perfect_month', days: 20, n: 1 }), 0)
+  assert.equal(await value({ type: 'goal_days', metric: 'screen', n: 1 }), 16)
+  assert.equal(await value({ type: 'checkins', n: 1 }), 16)
+  // A paused pet raised Mar 1-5, then resumed from Mar 10.
+  await exec(`insert into public.pets(user_id, species_id) values ('${B}', 'dog');
+    insert into public.pet_quests(user_id, species_id, started_on, ended_on)
+      values ('${B}', 'dog', '2024-03-01', '2024-03-05'), ('${B}', 'dog', '2024-03-10', '2024-03-31');
+    insert into public.health_goals(user_id, metric, daily_target, started_on)
+      values ('${B}', 'water', 8, '2024-01-01'), ('${B}', 'screen', 120, '2024-01-01'),
+             ('${B}', 'sleep', 420, '2024-01-01'), ('${B}', 'steps', 8000, '2024-01-01')
+      on conflict (user_id, metric) do update set daily_target = excluded.daily_target, started_on = excluded.started_on`)
+  assert.equal(await value({ type: 'goal_days', metric: 'screen', n: 1 }, 'dog'), 12, 'counted progress adds up over every stretch')
+  assert.equal(await value({ type: 'cups', n: 1 }, 'dog'), 96)
+  assert.equal(await value({ type: 'all_goal_weeks', n: 1 }, 'dog', '2024-03-01'), 2, 'the quest\'s own weeks')
+  assert.equal(await value({ type: 'all_goal_weeks', n: 1 }, 'dog', '2024-03-05'), 1)
+  assert.equal(await value({ type: 'all_goal_weeks', n: 1 }, 'dog', null), 0, 'timed progress only counts on the current quest')
+  assert.equal(await value({ type: 'all_goal_months', n: 1 }, 'dog', '2024-03-01'), 0, 'an unfinished quest month does not count')
+  await exec(`insert into public.water_logs(user_id, local_date, cups, goal_cups)
+      select '${B}', d::date, 8, 8 from generate_series('2024-03-17'::date, '2024-03-31'::date, interval '1 day') d;
+    insert into public.health_logs(user_id, local_date, screen_minutes, screen_goal, sleep_minutes, sleep_goal, steps, step_goal)
+      select '${B}', d::date, 60, 120, 480, 420, 9000, 8000 from generate_series('2024-03-17'::date, '2024-03-31'::date, interval '1 day') d`)
+  assert.equal(await value({ type: 'all_goal_months', n: 1 }, 'dog', '2024-03-01'), 1)
+  assert.equal(await value({ type: 'perfect_month', days: 25, n: 1 }, 'dog', '2024-03-01'), 1)
+  assert.equal(await value({ type: 'all_goal_months', n: 1 }, 'dog', '2024-03-05'), 0,
+    'an egg picked mid-month can\'t reuse that calendar month')
+  assert.equal(await value({ type: 'perfect_month', days: 15, n: 1 }, 'dog', '2024-03-05'), 0)
+  await asUser(A)
+  assert.ok((await one(`select count(*)::int as n from public.pets where user_id='${B}'`)).n >= 3, 'partners see each other\'s pets')
+  await fails(`update public.pets set stage=3 where user_id='${A}'`, /permission denied/)
+  await fails(`select lifelock_private.sync_pets('${A}')`, /permission denied/)
+  await owner()
+  await db.close()
+  console.log('core backend checks passed')
+}
+
+main().catch(error => { console.error(error); process.exitCode = 1 })

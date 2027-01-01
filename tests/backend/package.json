@@ -1,0 +1,10 @@
+{
+  "name": "lifelock-backend-tests",
+  "private": true,
+  "scripts": {
+    "test": "node core.test.cjs"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "0.6.4"
+  }
+}

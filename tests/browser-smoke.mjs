@@ -1,0 +1,666 @@
+import assert from "node:assert/strict";
+import { chromium } from "playwright-core";
+
+const appUrl = process.env.LIFELOCK_TEST_URL || "http://127.0.0.1:4173/Lifelock/";
+const executablePath = process.env.CHROME_PATH || (process.platform === "win32"
+  ? "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe"
+  : "/usr/bin/google-chrome");
+const userId = "00000000-0000-0000-0000-000000000001";
+const taskId = "20000000-0000-0000-0000-000000000001";
+const today = new Date().toISOString().slice(0, 10);
+const profile = { id: userId, timezone: "UTC", streak: 1, xp: 11, coins: 600, freezes: 0 };
+const daysAgo = (days) => new Date(Date.now() - days * 86400000).toISOString().slice(0, 10);
+const ledger = [3, 2, 1].map((days, index) => ({ id: index + 1, user_id: userId, local_date: daysAgo(days),
+  kind: "day_reward", xp_delta: 11 + index, coin_delta: 11 + index }));
+const dayResults = [3, 2, 1].map((days, index) => ({ user_id: userId, local_date: daysAgo(days), outcome: "rewarded",
+  streak: index + 1, snapshot: { tasks: [{ kind: "daily", completed: true, voided: false }] } }));
+const rewards = [];
+const purchases = [];
+const tasks = [];
+const assignments = [];
+const completions = [];
+const reminderSettings = [];
+const tomorrow = new Date(Date.now() + 86400000).toISOString().slice(0, 10);
+const dayAfter = new Date(Date.now() + 2 * 86400000).toISOString().slice(0, 10);
+let googleEvents = [{ id: "birthday", summary: "Friend's birthday",
+  start: { date: tomorrow }, end: { date: dayAfter } }];
+const holidayEvents = [{ id: "holiday", summary: "Holiday party", start: { dateTime: `${today}T18:00:00Z` },
+  end: { dateTime: `${today}T20:00:00Z` } }];
+let calendarSources = [];
+let calendarEvents = [];
+const createdGoogleEvents = [];
+const waterTaskId = "30000000-0000-0000-0000-000000000001";
+let waterSettings = null;
+const waterLogs = [3, 2, 1].map((days, index) => ({ user_id: userId, local_date: daysAgo(days), cups: [10, 6, 11][index], goal_cups: 10 }));
+const waterCalls = [];
+const healthGoals = [];
+const goalCalls = [];
+const healthSubmissions = [];
+const healthCorrections = [];
+let healthLog = null;
+const yesterday = new Date(`${today}T00:00:00Z`);
+yesterday.setUTCDate(yesterday.getUTCDate() - 1);
+const yesterdayDate = yesterday.toISOString().slice(0, 10);
+let notificationPreferences = null;
+const partnerId = "00000000-0000-0000-0000-000000000002";
+const partnerProfile = { id: partnerId, timezone: "UTC", streak: 4, xp: 240, coins: 90, freezes: 1 };
+ledger.push({ id: 99, user_id: partnerId, local_date: today, kind: "day_reward", xp_delta: 50, coin_delta: 20 });
+const petSpecies = [
+  { id: "chick", name: "Chick", emoji: "🐤", rarity: "common", blurb: "Tiny and loud.", sort: 1, active: true,
+    unlock: [{ type: "level", n: 1 }],
+    tiers: [[{ type: "cups", n: 25 }], [{ type: "all_goal_days", n: 3 }], [{ type: "cups", n: 80 }]] },
+  { id: "cat", name: "Cat", emoji: "🐱", rarity: "common", blurb: "Judges you lovingly.", sort: 2, active: true,
+    unlock: [{ type: "level", n: 1 }],
+    tiers: [[{ type: "tasks", n: 5 }], [{ type: "best_streak", n: 7 }], [{ type: "checkins", n: 20 }]] },
+  { id: "dolphin", name: "Dolphin", emoji: "🐬", rarity: "rare", blurb: "Lives in your water bottle.", sort: 3, active: true,
+    unlock: [{ type: "level", n: 6 }, { type: "pets", n: 3 }, { type: "cups", n: 100 }],
+    tiers: [[{ type: "cups", n: 50 }, { type: "all_goal_days", n: 3 }], [{ type: "cups", n: 100 }, { type: "all_goal_weeks", n: 1 }],
+      [{ type: "cups", n: 200 }, { type: "all_goal_weeks", n: 2 }]] },
+];
+const petRows = [
+  { user_id: partnerId, species_id: "chick", stage: 3, questing: false, quest_started_on: null, favorite: true,
+    hatched_at: new Date().toISOString() },
+  { user_id: partnerId, species_id: "cat", stage: 0, questing: true, quest_started_on: today, favorite: false, hatched_at: null },
+];
+const petCalls = [];
+function petMember(id) {
+  const quest = petRows.find((row) => row.user_id === id && row.questing);
+  const kind = quest && petSpecies.find((item) => item.id === quest.species_id);
+  const tiersOf = (speciesId, value) => petSpecies.find((item) => item.id === speciesId).tiers
+    .map((list) => ({ met: false, criteria: list.map((criterion) => ({ ...criterion, value })) }));
+  return { user_id: id, today,
+    quest: quest ? { species_id: quest.species_id, started_on: quest.quest_started_on, stage: quest.stage,
+      tiers: kind.tiers.map((list) => ({ met: false, criteria: list.map((criterion) => ({ ...criterion, value: 2 })) })) } : null,
+    saved: Object.fromEntries(petRows.filter((row) => row.user_id === id && !row.questing && row.stage < 3)
+      .map((row) => [row.species_id, tiersOf(row.species_id, 1)])),
+    unlocks: Object.fromEntries(petSpecies.map((item) => [item.id, { met: item.id !== "dolphin",
+      criteria: item.unlock.map((criterion) => ({ ...criterion, value: item.id === "dolphin" ? 1 : criterion.n })) }])) };
+}
+function logHealth(date, screen, sleep, steps) {
+  const goal = (metric) => healthGoals.find((row) => row.metric === metric)?.daily_target ?? null;
+  const row = { user_id: userId, local_date: date, screen_minutes: screen, sleep_minutes: sleep, steps,
+    screen_goal: goal("screen"), sleep_goal: goal("sleep"), step_goal: goal("steps") };
+  row.screen_xp = screen != null && row.screen_goal != null && screen <= row.screen_goal ? 10 : 0;
+  row.sleep_xp = sleep != null && row.sleep_goal != null && sleep >= row.sleep_goal ? 10 : 0;
+  row.steps_xp = steps != null && row.step_goal != null && steps >= row.step_goal ? 10 : 0;
+  return row;
+}
+const healthXp = (row) => row.screen_xp + row.sleep_xp + row.steps_xp;
+const errors = [];
+const browser = await chromium.launch({ executablePath, headless: true });
+
+try {
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+  page.on("pageerror", (error) => errors.push(error.message));
+  await page.addInitScript(({ userId }) => {
+    localStorage.setItem("sb-example-auth-token", JSON.stringify({
+      access_token: "mock-access-token",
+      refresh_token: "mock-refresh-token",
+      expires_at: Math.floor(Date.now() / 1000) + 3600,
+      expires_in: 3600,
+      token_type: "bearer",
+      user: { id: userId, email: "person@example.test", user_metadata: { full_name: "Test User" } },
+    }));
+  }, { userId });
+  await page.route("https://accounts.google.com/gsi/client", (route) => route.fulfill({
+    status: 200, contentType: "application/javascript",
+    body: `window.google = { accounts: { oauth2: { initTokenClient(options) {
+      return { requestAccessToken() { options.callback(window.__denyCalendar
+        ? { error: "access_denied" } : { access_token: "mock-calendar-token" }); } };
+    } } } };`,
+  }));
+  await page.route("https://www.googleapis.com/calendar/v3/**", async (route) => {
+    const request = route.request();
+    if (request.method() === "OPTIONS") {
+      await route.fulfill({ status: 204, headers: {
+        "access-control-allow-origin": "*", "access-control-allow-headers": "authorization, content-type",
+        "access-control-allow-methods": "GET, POST, OPTIONS",
+      } });
+      return;
+    }
+    assert.equal(request.headers().authorization, "Bearer mock-calendar-token");
+    const path = new URL(request.url()).pathname;
+    if (request.method() === "POST") {
+      const body = request.postDataJSON();
+      createdGoogleEvents.push(body);
+      const created = { id: `created-${createdGoogleEvents.length}`, ...body };
+      googleEvents = [...googleEvents, created];
+      await route.fulfill({ status: 200, contentType: "application/json",
+        headers: { "access-control-allow-origin": "*" }, body: JSON.stringify(created) });
+      return;
+    }
+    const data = path.endsWith("/calendarList")
+      ? { items: [{ id: "friends@example.test", summary: "Friends", accessRole: "writer", backgroundColor: "#35c98f" },
+        { id: "holidays@example.test", summary: "Holidays", accessRole: "reader", backgroundColor: "#ff9f43" }] }
+      : { items: path.includes("holidays") ? holidayEvents : googleEvents };
+    await route.fulfill({ status: 200, contentType: "application/json",
+      headers: { "access-control-allow-origin": "*" }, body: JSON.stringify(data) });
+  });
+  await page.route("https://example.supabase.co/**", async (route) => {
+    const request = route.request();
+    const url = new URL(request.url());
+    const headers = { "access-control-allow-origin": "*", "access-control-allow-headers": "*" };
+    if (request.method() === "OPTIONS") {
+      await route.fulfill({ status: 204, headers: { ...headers, "access-control-allow-methods": "*" } });
+      return;
+    }
+    let data;
+    const name = url.pathname.split("/").pop();
+    if (name === "is_member") data = true;
+    else if (name === "bootstrap_profile") {
+      data = request.headers().accept?.includes("vnd.pgrst.object") ? profile : [profile];
+    } else if (name === "settle_my_days") data = { caught_up: true };
+    else if (name === "my_state") data = { ...profile, level: 1, local_date: today, caught_up: true };
+    else if (name === "save_task") {
+      const body = request.postDataJSON();
+      tasks.push({ id: taskId, title: body.p_title, details: body.p_details, kind: body.p_kind,
+        target: body.p_target, due_date: body.p_due_date, visibility: body.p_visibility, created_by: userId });
+      assignments.push(...body.p_assignees.map((id) => ({ task_id: taskId, user_id: id })));
+      data = [tasks[0]];
+    } else if (name === "set_completion") {
+      const body = request.postDataJSON();
+      completions.splice(0, completions.length, { task_id: body.p_task_id, user_id: userId,
+        local_date: body.p_local_date, completed: body.p_completed });
+      data = { completed: body.p_completed };
+    } else if (name === "sync_calendar") {
+      const body = request.postDataJSON();
+      calendarSources = [...calendarSources.filter((source) => source.calendar_id !== body.p_calendar_id),
+        { calendar_id: body.p_calendar_id, calendar_name: body.p_calendar_name, color: body.p_color,
+          synced_at: new Date().toISOString(), synced_by: userId }]
+        .sort((a, b) => a.calendar_id.localeCompare(b.calendar_id));
+      calendarEvents = [...calendarEvents.filter((event) => event.calendar_id !== body.p_calendar_id),
+        ...body.p_events.map((event) => ({ ...event, calendar_id: body.p_calendar_id }))];
+      data = null;
+    } else if (name === "remove_calendar") {
+      const body = request.postDataJSON();
+      calendarSources = calendarSources.filter((source) => source.calendar_id !== body.p_calendar_id);
+      calendarEvents = calendarEvents.filter((event) => event.calendar_id !== body.p_calendar_id);
+      data = null;
+    } else if (name === "my_water_settings") data = waterSettings;
+    else if (name === "save_water_settings") {
+      const body = request.postDataJSON();
+      waterCalls.push(body);
+      const goal = body.p_goal_override ?? 10;
+      waterSettings = { weight_kg: body.p_weight_kg, height_cm: body.p_height_cm, units: body.p_units,
+        goal_override: body.p_goal_override, goal_cups: goal, recommended_cups: 10, task_id: waterTaskId };
+      if (!healthGoals.some((row) => row.metric === "water")) {
+        healthGoals.push({ user_id: userId, metric: "water", daily_target: goal, started_on: today });
+      }
+      if (!tasks.some((task) => task.id === waterTaskId)) {
+        tasks.push({ id: waterTaskId, title: "💧 Drink water", details: null, kind: "daily", target: null,
+          due_date: null, visibility: "owner", created_by: userId });
+        assignments.push({ task_id: waterTaskId, user_id: userId });
+      }
+      data = waterSettings;
+    } else if (name === "log_water") {
+      const body = request.postDataJSON();
+      waterCalls.push(body);
+      let log = waterLogs.find((row) => row.local_date === body.p_local_date);
+      if (!log) waterLogs.push(log = { user_id: userId, local_date: body.p_local_date, cups: 0, goal_cups: waterSettings.goal_cups });
+      log.cups = Math.max(0, body.p_mode === "set" ? body.p_cups : log.cups + body.p_cups);
+      const wasComplete = completions.some((row) => row.task_id === waterTaskId && row.completed);
+      const completed = log.cups >= waterSettings.goal_cups;
+      const others = completions.filter((row) => row.task_id !== waterTaskId);
+      completions.splice(0, completions.length, ...others,
+        { task_id: waterTaskId, user_id: userId, local_date: body.p_local_date, completed });
+      const bonuses = completed && !wasComplete
+        ? [{ metric: "water", period: "day", period_start: body.p_local_date, change: "earned", xp: 10, coins: 0 }] : [];
+      data = { local_date: body.p_local_date, cups: log.cups, goal_cups: waterSettings.goal_cups, completed,
+        task_active: true, bonuses };
+    } else if (name === "water_settings") {
+      data = waterSettings ? [{ user_id: userId, units: waterSettings.units, goal_override: waterSettings.goal_override,
+        goal_cups: waterSettings.goal_cups, task_id: waterTaskId, updated_at: new Date().toISOString() }] : [];
+    } else if (name === "water_logs") {
+      data = waterLogs;
+    } else if (name === "delete_task") {
+      const body = request.postDataJSON();
+      data = body.p_password === "mock-admin-password"
+        ? { deleted: true } : { deleted: false, reason: "invalid_password" };
+      if (data.deleted) tasks.splice(tasks.findIndex((task) => task.id === body.p_task_id), 1);
+    } else if (name === "push_sources") data = [{
+      source_key: url.searchParams.get("kind") === "eq.calendar" ? "calendar:mock" : `task:${taskId}`,
+    }];
+    else if (name === "push_source_settings" && request.method() === "POST") {
+      reminderSettings.push(request.postDataJSON());
+      data = null;
+    } else if (name === "push_source_settings") {
+      const sourceKey = url.searchParams.get("source_key")?.replace(/^eq\./, "");
+      data = reminderSettings.filter((setting) => setting.source_key === sourceKey);
+    } else if (name === "push_preferences" && request.method() === "POST") {
+      notificationPreferences = request.postDataJSON();
+      data = null;
+    }
+    else if (name === "set_health_goal") {
+      const body = request.postDataJSON();
+      goalCalls.push(body);
+      healthGoals.push({ user_id: userId, metric: body.p_metric, daily_target: body.p_target, started_on: today });
+      data = { ...healthGoals.at(-1), bonuses: [] };
+    } else if (name === "admin_set_health_goal") {
+      const body = request.postDataJSON();
+      goalCalls.push(body);
+      if (body.p_password !== "mock-admin-password") data = { updated: false, reason: "invalid_password" };
+      else {
+        const goal = healthGoals.find((row) => row.metric === body.p_metric);
+        goal.daily_target = body.p_target;
+        data = { updated: true, goal, bonuses: [] };
+      }
+    } else if (name === "submit_health_log") {
+      const body = request.postDataJSON();
+      healthSubmissions.push(body);
+      healthLog = logHealth(body.p_local_date, body.p_screen_minutes, body.p_sleep_minutes, body.p_steps);
+      data = { ...healthLog, xp_earned: healthXp(healthLog), bonuses: [] };
+    } else if (name === "correct_health_log") {
+      const body = request.postDataJSON();
+      healthCorrections.push(body);
+      if (body.p_password !== "mock-admin-password") data = { updated: false, reason: "invalid_password" };
+      else {
+        const before = healthXp(healthLog);
+        const corrected = logHealth(healthLog.local_date, body.p_screen_minutes ?? healthLog.screen_minutes,
+          body.p_sleep_minutes ?? healthLog.sleep_minutes, body.p_steps ?? healthLog.steps);
+        healthLog = { ...corrected, screen_goal: healthLog.screen_goal, sleep_goal: healthLog.sleep_goal, step_goal: healthLog.step_goal };
+        healthLog.steps_xp = healthLog.steps >= healthLog.step_goal ? 10 : 0;
+        data = { ...healthLog, updated: true, xp_change: healthXp(healthLog) - before, bonuses: [] };
+      }
+    }
+    else if (name === "health_logs") data = healthLog ? [healthLog] : [];
+    else if (name === "health_goals") data = healthGoals;
+    else if (name === "goal_bonuses") data = [];
+    else if (name === "pet_overview") data = { members: [petMember(userId), petMember(partnerId)], events: [] };
+    else if (name === "pet_species") data = petSpecies;
+    else if (name === "pets") data = petRows;
+    else if (name === "choose_egg") {
+      const body = request.postDataJSON();
+      petCalls.push(["choose_egg", body.p_species]);
+      const previous = petRows.find((row) => row.user_id === userId && row.questing);
+      if (previous) previous.questing = false;
+      let row = petRows.find((item) => item.user_id === userId && item.species_id === body.p_species);
+      if (!row) petRows.push(row = { user_id: userId, species_id: body.p_species, stage: 0, favorite: false, hatched_at: null });
+      Object.assign(row, { questing: true, quest_started_on: today });
+      data = { pet: row, previous: previous?.species_id ?? null, events: [] };
+    } else if (name === "set_favorite_pet") {
+      const body = request.postDataJSON();
+      petCalls.push(["set_favorite_pet", body.p_species]);
+      for (const row of petRows) if (row.user_id === userId) row.favorite = row.species_id === body.p_species;
+      data = null;
+    }
+    else if (name === "profiles") data = [profile, partnerProfile];
+    else if (name === "ledger") data = ledger;
+    else if (name === "day_results") data = dayResults;
+    else if (name === "rewards") data = rewards;
+    else if (name === "reward_purchases") data = purchases;
+    else if (name === "save_reward") {
+      const body = request.postDataJSON();
+      rewards.push({ id: `reward-${rewards.length + 1}`, title: body.p_title, emoji: body.p_emoji,
+        price: body.p_price, created_by: userId, archived_at: null });
+      data = rewards.at(-1);
+    } else if (name === "buy_reward") {
+      const body = request.postDataJSON();
+      const reward = rewards.find((item) => item.id === body.p_reward_id);
+      profile.coins -= reward.price;
+      purchases.push({ id: `purchase-${purchases.length + 1}`, reward_id: reward.id, buyer: userId, title: reward.title,
+        emoji: reward.emoji, price: reward.price, local_date: today, fulfilled_at: null });
+      data = { coins: profile.coins };
+    } else if (name === "fulfill_reward") {
+      const body = request.postDataJSON();
+      purchases.find((item) => item.id === body.p_purchase_id).fulfilled_at = new Date().toISOString();
+      data = null;
+    }
+    else if (name === "tasks") data = tasks;
+    else if (name === "task_assignments") data = assignments;
+    else if (name === "completions") data = completions;
+    else if (name === "task_voids") data = [];
+    else if (name === "calendar_events") data = calendarEvents;
+    else if (name === "calendar_sources") data = calendarSources;
+    else if (name === "push_preferences") data = notificationPreferences ? [notificationPreferences] : [];
+    else throw new Error(`Unexpected mocked request: ${request.method()} ${url.pathname}`);
+    await route.fulfill({ status: 200, headers, contentType: "application/json", body: JSON.stringify(data) });
+  });
+  await page.goto(appUrl, { waitUntil: "domcontentloaded" });
+  const sheet = page.locator("dialog[open]").last();
+  const shot = async (name) => {
+    if (!process.env.LIFELOCK_SCREENSHOT_DIR) return;
+    await page.waitForTimeout(500);
+    await page.screenshot({ path: `${process.env.LIFELOCK_SCREENSHOT_DIR}/${name}.png` });
+  };
+  const closeSheet = async () => {
+    const open = await page.locator("dialog[open]").count();
+    await sheet.getByRole("button", { name: "Close" }).click();
+    await page.waitForFunction((count) => document.querySelectorAll("dialog[open]").length < count, open);
+  };
+  await page.getByText("Level 1", { exact: true }).waitFor();
+  await page.getByText("Nothing on your list today.").waitFor();
+  assert.deepEqual(await page.locator(".bottom-nav [data-tab]").evaluateAll((items) => items.map((item) => item.dataset.tab)),
+    ["home", "tasks", "calendar", "shop"]);
+  await page.getByRole("button", { name: /Log yesterday's check-in/ }).click();
+  await sheet.getByRole("heading", { name: "Yesterday's check-in" }).waitFor();
+  assert.equal(await sheet.getByRole("button", { name: "Set goal" }).count(), 3);
+  await sheet.getByRole("button", { name: "Set goal" }).first().click();
+  const goalSettings = page.locator("#goal-settings");
+  await goalSettings.waitFor();
+  const lockIn = async (metric, fill) => {
+    const row = goalSettings.locator(`.goal-setting[data-metric="${metric}"]`);
+    await fill(row);
+    page.once("dialog", (dialog) => dialog.accept());
+    await row.getByRole("button", { name: "Lock in" }).click();
+    await row.getByText("🔒", { exact: false }).waitFor();
+  };
+  await lockIn("screen", (row) => row.getByLabel("Screen time goal hours").fill("3"));
+  await lockIn("sleep", (row) => row.getByLabel("Sleep goal hours").fill("7"));
+  await lockIn("steps", (row) => row.getByLabel("Steps goal", { exact: true }).fill("8000"));
+  assert.deepEqual(goalCalls, [{ p_metric: "screen", p_target: 180 }, { p_metric: "sleep", p_target: 420 },
+    { p_metric: "steps", p_target: 8000 }]);
+  await shot("settings-goals");
+  const stepsRow = goalSettings.locator('.goal-setting[data-metric="steps"]');
+  await stepsRow.getByRole("button", { name: "Change" }).click();
+  await stepsRow.getByLabel("Steps goal", { exact: true }).fill("9000");
+  await stepsRow.getByLabel("Admin password to change Steps goal").fill("incorrect");
+  await stepsRow.getByRole("button", { name: "Save" }).click();
+  await page.getByText("Incorrect admin password or admin password is not configured.").waitFor();
+  assert.equal(healthGoals.find((row) => row.metric === "steps").daily_target, 8000);
+  await stepsRow.getByLabel("Admin password to change Steps goal").fill("mock-admin-password");
+  await stepsRow.getByRole("button", { name: "Save" }).click();
+  await page.getByText(/Steps goal changed/).waitFor();
+  assert.equal(healthGoals.find((row) => row.metric === "steps").daily_target, 9000);
+  await page.locator('dialog[aria-label="Settings"]').getByRole("button", { name: "Close" }).click();
+  const checkIn = page.locator('dialog[aria-label="Daily check-in"]');
+  await checkIn.getByLabel("Screen time hours").fill("1");
+  await checkIn.getByText("✓ Goal hit · worth 10 XP").waitFor();
+  await checkIn.getByLabel("Sleep hours").fill("8");
+  await checkIn.getByLabel("Steps", { exact: true }).fill("9000");
+  await shot("checkin");
+  await checkIn.getByRole("button", { name: "Submit check-in" }).click();
+  await checkIn.getByRole("heading", { name: "✅ Yesterday's check-in is done" }).waitFor();
+  await page.getByText("Check-in saved · +30 XP!").waitFor();
+  assert.deepEqual(healthSubmissions, [{ p_local_date: yesterdayDate, p_screen_minutes: 60,
+    p_sleep_minutes: 480, p_steps: 9000 }]);
+  await checkIn.getByRole("button", { name: "Fix a mistake" }).click();
+  assert.equal(await checkIn.getByLabel("Corrected steps").inputValue(), "9000");
+  await checkIn.getByLabel("Corrected steps").fill("7000");
+  await checkIn.getByLabel("Admin password for correction").fill("incorrect");
+  await checkIn.getByRole("button", { name: "Save correction" }).click();
+  await page.getByText("Incorrect admin password or admin password is not configured.").waitFor();
+  assert.equal(healthLog.steps, 9000);
+  await checkIn.getByLabel("Admin password for correction").fill("mock-admin-password");
+  await checkIn.getByRole("button", { name: "Save correction" }).click();
+  await page.getByText("Check-in corrected · -10 XP.").waitFor();
+  assert.deepEqual(healthCorrections.at(-1), { p_local_date: yesterdayDate, p_screen_minutes: null,
+    p_sleep_minutes: null, p_steps: 7000, p_password: "mock-admin-password" });
+  await checkIn.getByText("Screen time 1h · Sleep 8h · Steps 7,000").waitFor();
+  await closeSheet();
+  await page.getByRole("button", { name: /Yesterday logged/ }).waitFor();
+  await page.getByRole("button", { name: "Steps (yesterday): 7,000 / 9,000, 2,000 to go" }).waitFor();
+  await page.locator(".goals-home").getByRole("button", { name: "Week", exact: true }).click();
+  await page.locator(".goals-home").getByRole("button", { name: "Week", pressed: true }).waitFor();
+  await page.getByRole("button", { name: /^Steps: .* to go$/ }).waitFor();
+  await page.locator(".goals-home").getByRole("button", { name: "Day", exact: true }).click();
+
+  // Pets: filter by tag, pick an egg, switch (timed quests confirm), resume, hatch, favorite, partner's collection.
+  await page.getByRole("button", { name: /Pick your first egg/ }).click();
+  await sheet.getByRole("button", { name: "Dolphin: 🔒 Locked" }).waitFor();
+  await shot("compendium");
+  await sheet.getByRole("button", { name: "⏱ Timed", exact: true }).click();
+  await sheet.getByText("2 of 3 pets match").waitFor();
+  assert.equal(await sheet.getByRole("button", { name: "Chick: Available" }).count(), 0, "the chick has no timed goals");
+  await sheet.getByRole("button", { name: "💧 Water", exact: true }).click();
+  await sheet.getByText("1 of 3 pets match").waitFor();
+  await sheet.getByRole("button", { name: "Dolphin: 🔒 Locked" }).waitFor();
+  await shot("compendium-filter");
+  await sheet.getByRole("button", { name: "Clear", exact: true }).click();
+  await sheet.getByRole("button", { name: "Dolphin: 🔒 Locked" }).click();
+  await sheet.getByText("Lives in your water bottle.").waitFor();
+  await sheet.getByText("Reach level 6").waitFor();
+  await sheet.getByText("⏱ Timed", { exact: true }).first().waitFor();
+  assert.equal(await sheet.getByRole("button", { name: "Choose the Dolphin egg" }).isDisabled(), true);
+  await closeSheet();
+  await sheet.getByRole("button", { name: "Cat: Available" }).click();
+  await sheet.getByText("Keep a 7-day streak during the quest").waitFor();
+  await sheet.getByRole("button", { name: "Choose the Cat egg" }).click();
+  await page.getByText("🥚 Cat egg chosen. Its quest starts today!").waitFor();
+  await page.locator('dialog[aria-label="Pet"]').waitFor({ state: "detached" });
+  assert.deepEqual(petCalls, [["choose_egg", "cat"]]);
+  await sheet.getByRole("button", { name: "Cat: 🥚 Incubating" }).waitFor();
+  await sheet.getByRole("button", { name: "Chick: Available" }).click();
+  await sheet.getByRole("button", { name: "Choose the Chick egg" }).click();
+  await sheet.getByText("Are you sure? Your progress on the timed quest for the Cat (keep a 7-day streak during the quest) will be reset.", { exact: false }).waitFor();
+  await shot("switch-egg");
+  await sheet.getByRole("button", { name: "Cancel" }).click();
+  assert.equal(petCalls.length, 1);
+  await sheet.getByRole("button", { name: "Choose the Chick egg" }).click();
+  await sheet.getByRole("button", { name: "Switch to Chick" }).click();
+  await page.getByText("🥚 Chick egg chosen. Its quest starts today!").waitFor();
+  assert.deepEqual(petCalls.at(-1), ["choose_egg", "chick"]);
+  await page.locator('dialog[aria-label="Pet"]').waitFor({ state: "detached" });
+  await sheet.getByRole("button", { name: "Cat: ⏸ Paused egg" }).click();
+  await sheet.getByText("⏸ Paused. Counted progress is saved", { exact: false }).waitFor();
+  await sheet.getByRole("button", { name: "Choose the Cat egg" }).click();
+  // The chick has no timed goals, so switching away needs no confirmation.
+  await page.getByText("🥚 Back to raising the Cat. Saved progress kept!").waitFor();
+  assert.deepEqual(petCalls.at(-1), ["choose_egg", "cat"]);
+  await page.locator('dialog[aria-label="Pet"]').waitFor({ state: "detached" });
+  await closeSheet();
+  await page.locator('#home-panel [data-quest="cat"]').first().getByText("Cat egg → Baby").waitFor();
+  Object.assign(petRows.find((row) => row.user_id === userId && row.species_id === "cat"),
+    { stage: 1, favorite: true, hatched_at: new Date().toISOString() });
+  await page.evaluate(() => window.dispatchEvent(new Event("lifelock:refresh")));
+  await page.getByText("🐣 Your Cat hatched! 🐱").waitFor();
+  await page.getByRole("button", { name: /Cat, your companion/ }).waitFor();
+  await page.locator('#home-panel [data-quest="cat"]').first().getByText("Cat · Baby → Grown").waitFor();
+  await shot("home-pets");
+
+  const rivalry = page.locator("#rivalry");
+  await rivalry.getByText("⚔️ Rivalry").waitFor();
+  await rivalry.getByLabel(/^XP earned: you .*, Partner 50$/).waitFor();
+  await rivalry.getByLabel(/^Pets hatched \(not scored\): you 1, Partner 1$/).waitFor();
+  await rivalry.getByRole("button", { name: "Month", exact: true }).click();
+  await rivalry.getByLabel(/^This month: you \d+, Partner \d+$/).waitFor();
+  await rivalry.scrollIntoViewIfNeeded();
+  await shot("rivalry");
+  await rivalry.getByRole("button", { name: "Partner's pets ›" }).click();
+  await sheet.getByRole("button", { name: "Chick: 🌟 Legendary" }).waitFor();
+  await sheet.getByText("1 of 3 hatched · 1 legendary").waitFor();
+  await sheet.getByRole("button", { name: "My pets", exact: true }).click();
+  await sheet.getByRole("button", { name: "Cat: 🥚 Baby" }).waitFor();
+  await closeSheet();
+
+  const tasksPanel = page.locator("#tasks-panel");
+  await page.getByRole("button", { name: "Tasks", exact: true }).click();
+  await tasksPanel.getByRole("button", { name: "+ New" }).click();
+  await sheet.getByLabel("Title", { exact: true }).fill("Read together");
+  await sheet.getByRole("button", { name: "Add task" }).click();
+  await tasksPanel.getByText("Read together", { exact: true }).waitFor();
+  const completionResponse = page.waitForResponse((response) =>
+    response.url().endsWith("/rpc/set_completion") && response.status() === 200);
+  await tasksPanel.getByLabel("Complete Read together").check();
+  await completionResponse;
+  await page.waitForFunction(() => document.querySelector('#tasks-panel [aria-label="Complete Read together"]')?.checked);
+  assert.equal(completions[0].completed, true);
+  await shot("tasks");
+  await tasksPanel.getByRole("button", { name: "More actions for Read together" }).click();
+  await shot("task-actions");
+  await sheet.getByRole("button", { name: "Reminder", exact: true }).click();
+  await sheet.getByLabel("Minutes before reminder").fill("1440");
+  const reminderResponse = page.waitForResponse((response) =>
+    response.url().includes("/push_source_settings") && response.request().method() === "POST");
+  await sheet.getByRole("button", { name: "Save reminder" }).click();
+  await reminderResponse;
+  assert.equal(reminderSettings[0].lead_minutes, 1440);
+  await closeSheet();
+  await page.getByRole("button", { name: "Home", exact: true }).click();
+  await page.locator("#home-panel").getByText("Read together", { exact: true }).waitFor();
+  await page.getByText("All done for today. So proud of you!").waitFor();
+  await shot("home");
+
+  const shopPanel = page.locator("#shop-panel");
+  await page.getByRole("button", { name: "Shop", exact: true }).click();
+  await shopPanel.getByText("Create rewards you both can buy with coins.").waitFor();
+  await shopPanel.getByRole("button", { name: "+ Add reward" }).click();
+  await shot("reward-form");
+  await sheet.getByRole("button", { name: "🍕 Pick dinner · 300" }).click();
+  await sheet.getByRole("button", { name: "Add reward", exact: true }).click();
+  await shopPanel.getByText("Pick dinner", { exact: true }).waitFor();
+  assert.deepEqual(rewards.map(({ title, emoji, price }) => ({ title, emoji, price })),
+    [{ title: "Pick dinner", emoji: "🍕", price: 300 }]);
+  await shopPanel.getByRole("button", { name: "Buy Pick dinner" }).click();
+  await sheet.getByRole("button", { name: "Spend 300 coins" }).click();
+  await shopPanel.getByText("Rewards to enjoy").waitFor();
+  assert.equal(profile.coins, 300);
+  await shopPanel.getByRole("button", { name: "Buy Pick dinner" }).waitFor();
+  await shot("shop");
+  await shopPanel.getByRole("button", { name: "Done ✓" }).click();
+  await sheet.getByRole("button", { name: "Mark done" }).click();
+  await shopPanel.getByText("Past rewards (1)").waitFor();
+  assert.ok(purchases[0].fulfilled_at);
+
+  const statsPanel = page.locator('dialog[aria-label="Stats"]');
+  await page.getByRole("button", { name: "Home", exact: true }).click();
+  await page.locator('[data-open="stats"]').click();
+  await statsPanel.getByText("+36 XP", { exact: true }).waitFor();
+  await statsPanel.getByRole("button", { name: /XP over time/ }).click();
+  await statsPanel.locator('[data-card="xp"] svg.chart').waitFor();
+  await statsPanel.getByText("100% avg").waitFor();
+  await statsPanel.locator('[data-card="steps"]').getByText("Steps", { exact: true }).waitFor();
+  await shot("stats");
+  await statsPanel.getByRole("button", { name: "Customize" }).click();
+  await sheet.getByLabel("😴 Sleep").uncheck();
+  await sheet.getByRole("button", { name: "Move Steps up" }).click();
+  await sheet.getByRole("button", { name: "Move Steps up" }).click();
+  await closeSheet();
+  assert.equal(await statsPanel.locator('[data-card="sleep"]').count(), 0);
+  assert.deepEqual(await statsPanel.locator("[data-card]").evaluateAll((cards) => cards.map((card) => card.dataset.card)),
+    ["xp", "coins", "completion", "streak", "water", "steps", "screen", "goals"]);
+  await statsPanel.getByRole("button", { name: "Close" }).click();
+  await statsPanel.waitFor({ state: "hidden" });
+
+  const calendarPanel = page.locator("#calendar-panel");
+  await page.getByRole("button", { name: "Calendar", exact: true }).click();
+  await calendarPanel.getByText("Show birthdays and events from Google Calendar.").waitFor();
+  await page.waitForFunction(() => window.google?.accounts?.oauth2);
+  await calendarPanel.getByRole("button", { name: "Set up calendars ›" }).click();
+  await sheet.getByText("No calendars yet. Choose which Google calendars to show in Lifelock.").waitFor();
+  await page.evaluate(() => { window.__denyCalendar = true; });
+  await sheet.getByRole("button", { name: "Choose calendars" }).click();
+  await sheet.getByText("Calendar authorization failed: access_denied").waitFor();
+  await closeSheet();
+  await page.evaluate(() => { window.__denyCalendar = false; });
+  await sheet.getByRole("button", { name: "Choose calendars" }).click();
+  await sheet.getByRole("heading", { name: "Choose calendars" }).waitFor();
+  await sheet.getByLabel(/Friends/).check();
+  await sheet.getByLabel(/Holidays/).check();
+  await shot("calendar-chooser");
+  await sheet.getByRole("button", { name: "Save & sync" }).click();
+  await page.getByText("Synced 2 calendars.").waitFor();
+  assert.deepEqual(calendarSources.map((source) => [source.calendar_id, source.color]),
+    [["friends@example.test", "#35c98f"], ["holidays@example.test", "#ff9f43"]]);
+  assert.ok(calendarEvents.some((event) => event.calendar_id === "friends@example.test" && event.start_date === tomorrow));
+  await sheet.getByText("2 calendars synced · 2 events").waitFor();
+  await shot("settings-calendars");
+  await closeSheet();
+
+  await calendarPanel.getByText("2 calendars · updated just now").waitFor();
+  await calendarPanel.locator(".ev-pill", { hasText: "Friend's birthday" }).first().waitFor();
+  await shot("calendar-month");
+  await calendarPanel.getByRole("button", { name: "Tasks", exact: true }).click();
+  assert.equal(await calendarPanel.locator(".ev-pill:not(.task-pill)").count(), 0);
+  await calendarPanel.getByRole("button", { name: "All", exact: true }).click();
+  await calendarPanel.getByRole("button", { name: "Week", exact: true }).click();
+  await calendarPanel.locator(".tg-event", { hasText: "Holiday party" }).waitFor();
+  await shot("calendar-week");
+  await calendarPanel.getByRole("button", { name: "Day", exact: true }).click();
+  await calendarPanel.getByText("Schedule", { exact: true }).waitFor();
+  await calendarPanel.locator(".tg-event", { hasText: "Holiday party" }).waitFor();
+  await shot("calendar-day");
+  await calendarPanel.getByRole("button", { name: "List", exact: true }).click();
+  const birthdayRow = calendarPanel.locator(".event-row", { hasText: "Friend's birthday" });
+  await birthdayRow.waitFor();
+  await shot("calendar-list");
+  await birthdayRow.click();
+  await sheet.getByText("Friends · tomorrow", { exact: false }).waitFor();
+  await sheet.getByRole("button", { name: "Reminder", exact: true }).click();
+  await sheet.getByLabel("Minutes before reminder").fill("60");
+  const eventReminderResponse = page.waitForResponse((response) =>
+    response.url().includes("/push_source_settings") && response.request().method() === "POST");
+  await sheet.getByRole("button", { name: "Save reminder" }).click();
+  await eventReminderResponse;
+  assert.equal(reminderSettings.at(-1).source_key, "calendar:mock");
+  assert.equal(reminderSettings.at(-1).lead_minutes, 60);
+  await closeSheet();
+
+  await calendarPanel.getByRole("button", { name: "Add to calendar" }).click();
+  await sheet.getByRole("button", { name: /Event in Google Calendar/ }).click();
+  await sheet.getByText("Saved to Google Calendar and shown here for both of you.").waitFor();
+  assert.deepEqual(await sheet.locator("select option").allTextContents(), ["Friends"]);
+  await sheet.getByLabel("Title", { exact: true }).fill("Sam's birthday");
+  await sheet.getByLabel("Date", { exact: true }).fill(tomorrow);
+  assert.equal(await sheet.getByLabel("Repeats every year (birthdays, anniversaries)").isChecked(), true);
+  await shot("calendar-new-event");
+  await sheet.getByRole("button", { name: "Add to Google Calendar" }).click();
+  await calendarPanel.locator(".event-row", { hasText: "Sam's birthday" }).waitFor();
+  assert.equal(createdGoogleEvents.length, 1);
+  assert.equal(createdGoogleEvents[0].summary, "Sam's birthday");
+  assert.deepEqual(createdGoogleEvents[0].start, { date: tomorrow });
+  assert.deepEqual(createdGoogleEvents[0].recurrence, ["RRULE:FREQ=YEARLY"]);
+  assert.ok(calendarEvents.some((saved) => saved.title === "Sam's birthday"));
+
+  googleEvents = [];
+  await calendarPanel.getByRole("button", { name: "⟳ Update" }).click();
+  await page.getByText("Updated 2 calendars.").waitFor();
+  await calendarPanel.locator(".event-row", { hasText: "Friend's birthday" }).waitFor({ state: "detached" });
+  await calendarPanel.getByRole("button", { name: "Month", exact: true }).click();
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  await sheet.getByText("Your deadlines use UTC.").waitFor();
+  await sheet.getByRole("button", { name: "Rose accent" }).click();
+  assert.equal(await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--accent").trim()), "#ff6b9a");
+  assert.equal(await page.evaluate(() => localStorage.getItem("lifelock:accent")), "#ff6b9a");
+  await sheet.getByText("Reminder timing").click();
+  await sheet.getByLabel("Enable reminders for my account").check();
+  await sheet.getByLabel("Default task reminder (minutes before)").fill("120");
+  const preferenceResponse = page.waitForResponse((response) =>
+    response.url().includes("/push_preferences") && response.request().method() === "POST");
+  await sheet.getByRole("button", { name: "Save reminder settings" }).click();
+  await preferenceResponse;
+  assert.equal(notificationPreferences.enabled, true);
+  assert.equal(notificationPreferences.task_lead_minutes, 120);
+  await sheet.getByLabel("Weight (lb)").fill("150");
+  await sheet.getByLabel("Feet").fill("5");
+  await sheet.getByLabel("Inches").fill("6");
+  await sheet.getByText(/Recommended: .* a day/).waitFor();
+  await shot("settings-water");
+  await sheet.getByRole("button", { name: "Save water goal" }).click();
+  await page.getByText("💧 Water goal saved.", { exact: false }).waitFor();
+  assert.equal(waterCalls[0].p_units, "imperial");
+  assert.ok(Math.abs(waterCalls[0].p_weight_kg - 68) < 0.1);
+  assert.ok(Math.abs(waterCalls[0].p_height_cm - 167.6) < 0.1);
+  await closeSheet();
+
+  await page.locator('[data-tab="tasks"]').click();
+  await tasksPanel.getByRole("button", { name: /Log water for 💧 Drink water: 0 of 10 cups/ }).click();
+  await sheet.getByRole("button", { name: "+1", exact: true }).click();
+  await sheet.getByRole("button", { name: "+½", exact: true }).click();
+  await page.waitForFunction(() => document.querySelector(".water-sheet:not(.busy)"));
+  await sheet.getByLabel("Custom amount in cups").fill("4");
+  await sheet.getByRole("button", { name: "Add", exact: true }).click();
+  await page.waitForFunction(() => document.querySelector(".water-sheet:not(.busy)"));
+  assert.equal(waterLogs.find((row) => row.local_date === today).cups, 5.5);
+  assert.equal(await sheet.getByText("null", { exact: true }).count(), 0);
+  await shot("water-sheet");
+  await sheet.getByLabel("Custom amount in cups").fill("10");
+  await sheet.getByRole("button", { name: "Set total", exact: true }).click();
+  await page.getByText("💧 Goal reached: 10 cups! +10 XP. Water task checked off.").waitFor();
+  assert.deepEqual(waterCalls.slice(1).map(({ p_cups, p_mode }) => [p_cups, p_mode]),
+    [[1, "add"], [0.5, "add"], [4, "add"], [10, "set"]]);
+  await closeSheet();
+  await tasksPanel.getByRole("button", { name: /Log water for 💧 Drink water: 10 of 10 cups/ }).waitFor();
+
+  await tasksPanel.getByRole("button", { name: "More actions for Read together" }).click();
+  await sheet.getByRole("button", { name: "Delete task" }).click();
+  await sheet.getByLabel("Admin password", { exact: true }).fill("incorrect");
+  await sheet.getByRole("button", { name: "Confirm delete" }).click();
+  await page.getByText("Incorrect admin password or admin password is not configured.").waitFor();
+  await sheet.getByLabel("Admin password", { exact: true }).fill("mock-admin-password");
+  await sheet.getByRole("button", { name: "Confirm delete" }).click();
+  await tasksPanel.getByText("Read together", { exact: true }).waitFor({ state: "detached" });
+  assert.deepEqual(errors, []);
+  console.log("Browser smoke test passed with mocked backend.");
+} finally {
+  await browser.close();
+}

@@ -1,0 +1,357 @@
+import { formatCups } from "./water.js";
+import { confirmSheet, createSheet } from "./sheet.js";
+import { button, element } from "./ui.js";
+
+export const STAGES = ["Egg", "Baby", "Grown", "Legendary"];
+const STAGE_ICONS = ["🥚", "🐣", "✨", "🌟"];
+export const RARITIES = [
+  { id: "common", label: "Common", color: "#9aa5b5" },
+  { id: "uncommon", label: "Uncommon", color: "#54d179" },
+  { id: "rare", label: "Rare", color: "#38b6ff" },
+  { id: "epic", label: "Epic", color: "#b084ff" },
+  { id: "legendary", label: "Legendary", color: "#f5b942" },
+  { id: "mythic", label: "Mythic", color: "#ff6b9a" },
+];
+const rarityOf = (id) => RARITIES.find((rarity) => rarity.id === id) || RARITIES[0];
+const GOAL_NAMES = { water: "water", screen: "screen-time", sleep: "sleep", steps: "steps" };
+const plural = (n, word) => `${n.toLocaleString()} ${word}${n === 1 ? "" : "s"}`;
+
+// Timed requirements use the egg's own weeks/months and reset when you switch eggs.
+const TIMED_TYPES = new Set(["all_goal_weeks", "all_goal_months", "perfect_month", "best_streak"]);
+export const isTimed = (criterion) => TIMED_TYPES.has(criterion.type);
+export const PET_TAGS = [
+  { id: "timed", icon: "⏱", label: "Timed" },
+  { id: "water", icon: "💧", label: "Water" },
+  { id: "steps", icon: "👟", label: "Steps" },
+  { id: "sleep", icon: "😴", label: "Sleep" },
+  { id: "screen", icon: "📱", label: "Screen time" },
+  { id: "tasks", icon: "✅", label: "Tasks" },
+  { id: "checkins", icon: "📝", label: "Check-ins" },
+  { id: "streak", icon: "🔥", label: "Streak" },
+  { id: "all_goals", icon: "🎯", label: "All goals" },
+];
+const CRITERION_TAG = { cups: "water", steps: "steps", tasks: "tasks", checkins: "checkins", best_streak: "streak",
+  all_goal_days: "all_goals", all_goal_weeks: "all_goals", all_goal_months: "all_goals", perfect_month: "all_goals" };
+
+// Tags for a species, based on its raising quest (not its unlock).
+export function speciesTags(species) {
+  const ids = new Set();
+  for (const criterion of species.tiers.flat()) {
+    if (isTimed(criterion)) ids.add("timed");
+    ids.add(criterion.type === "goal_days" ? criterion.metric : CRITERION_TAG[criterion.type]);
+  }
+  return PET_TAGS.filter((tag) => ids.has(tag.id));
+}
+
+// Timed requirements still ahead of a pet at the given stage.
+export const timedAhead = (species, stage) => species.tiers.slice(stage).flat().filter(isTimed);
+
+export function describeCriterion(criterion, speciesList = [], { quest = false } = {}) {
+  const { type, n } = criterion;
+  const week = quest ? "quest week" : "week";
+  const month = quest ? "quest month" : "month";
+  switch (type) {
+    case "level": return `Reach level ${n}`;
+    case "pets": return `Hatch ${plural(n, "pet")}`;
+    case "species": {
+      const species = speciesList.find((item) => item.id === criterion.id);
+      return `Raise the ${species?.name || criterion.id} to ${STAGES[n]}`;
+    }
+    case "cups": return `Drink ${formatCups(n)} cups of water`;
+    case "steps": return `Walk ${n.toLocaleString()} steps`;
+    case "goal_days": return criterion.metric === "screen"
+      ? `Stay under your screen-time limit on ${plural(n, "day")}`
+      : `Hit your ${GOAL_NAMES[criterion.metric]} goal on ${plural(n, "day")}`;
+    case "all_goal_days": return `Hit all 4 daily goals on ${plural(n, "day")}`;
+    case "all_goal_weeks": return `Hit all 4 weekly goals in ${plural(n, week)}`;
+    case "all_goal_months": return `Hit all 4 monthly goals in ${plural(n, month)}`;
+    case "perfect_month": return `${n === 1 ? `A ${month}` : `${n} ${month}s`} with all 4 monthly goals and ${criterion.days}+ all-goal days in it`;
+    case "best_streak": return quest ? `Keep a ${n}-day streak during the quest` : `Reach a ${n}-day streak`;
+    case "tasks": return `Complete ${plural(n, "task")}`;
+    case "checkins": return `Log ${plural(n, "full check-in")}`;
+    default: return `${type} ${n}`;
+  }
+}
+
+function criterionValue(criterion) {
+  const value = Number(criterion.value ?? 0);
+  if (criterion.type === "species") return STAGES[value] ?? "—";
+  const shown = Math.min(value, criterion.n);
+  const format = (number) => criterion.type === "cups" ? formatCups(Math.floor(number * 2) / 2) : Math.floor(number).toLocaleString();
+  return `${format(shown)} / ${format(criterion.n)}`;
+}
+
+export const tierFraction = (tier) => tier.criteria.length
+  ? tier.criteria.reduce((sum, criterion) => sum + Math.min(1, Number(criterion.value ?? 0) / criterion.n), 0) / tier.criteria.length
+  : 1;
+
+function bar(fraction, label, className = "") {
+  return element("div", { className: `progress ${className}`, role: "progressbar", "aria-label": label,
+    "aria-valuemin": 0, "aria-valuemax": 100, "aria-valuenow": Math.round(fraction * 100) },
+  element("span", { style: `width:${Math.max(0, Math.min(1, fraction)) * 100}%` }));
+}
+
+export function petAvatar(species, stage, { size = "md", locked = false } = {}) {
+  const egg = stage === 0;
+  return element("span", { className: `pet-avatar size-${size} stage-${stage}${locked ? " locked" : ""}`,
+    role: "img", "aria-label": `${species.name}${egg ? " egg" : `, ${STAGES[stage]}`}` },
+  element("span", { className: "pet-emoji", "aria-hidden": "true" }, egg ? "🥚" : species.emoji),
+  egg ? element("span", { className: "pet-peek", "aria-hidden": "true" }, species.emoji) : null,
+  stage === 3 ? element("span", { className: "pet-crown", "aria-hidden": "true" }, "👑") : null);
+}
+
+// Helpers over store.data.pets.
+export function petState(store, userId = store.user.id) {
+  const { species, owned, members } = store.data.pets;
+  const mine = owned.filter((row) => row.user_id === userId);
+  const member = members.find((item) => item.user_id === userId) || { unlocks: {}, quest: null };
+  const speciesById = (id) => species.find((item) => item.id === id);
+  const pet = (id) => mine.find((row) => row.species_id === id);
+  const favoriteRow = mine.find((row) => row.favorite);
+  return {
+    species, mine, member, speciesById, pet,
+    quest: member.quest ? { ...member.quest, species: speciesById(member.quest.species_id) } : null,
+    favorite: favoriteRow ? { row: favoriteRow, species: speciesById(favoriteRow.species_id) } : null,
+    hatched: mine.filter((row) => row.stage >= 1),
+    legendary: mine.filter((row) => row.stage === 3),
+    unlocked: (id) => Boolean(member.unlocks[id]?.met),
+  };
+}
+
+// The next checkpoint of the current quest, for Home and the compendium.
+export function nextTier(quest) {
+  if (!quest) return null;
+  const index = Math.min(quest.stage, 2);
+  return { index, stage: index + 1, tier: quest.tiers[index] };
+}
+
+function timedChip(small = false) {
+  return element("span", { className: `timed-chip${small ? " small" : ""}`, title: "Timed: uses this egg's own weeks/months and resets if you switch eggs" },
+    small ? "⏱" : "⏱ Timed");
+}
+
+function tagChips(species) {
+  return element("div", { className: "tag-chips" }, ...speciesTags(species).map((tag) =>
+    element("span", { className: `pet-tag${tag.id === "timed" ? " timed" : ""}` }, `${tag.icon} ${tag.label}`)));
+}
+
+function criteriaList(criteria, species, { showValues, quest = false }) {
+  return element("ul", { className: "criteria" }, ...criteria.map((criterion) => {
+    const done = showValues && Number(criterion.value ?? 0) >= criterion.n;
+    return element("li", { className: done ? "done" : "" },
+      element("span", { className: "criteria-check", "aria-hidden": "true" }, showValues ? (done ? "✓" : "○") : "•"),
+      element("span", { className: "grow" }, describeCriterion(criterion, species, { quest }),
+        quest && isTimed(criterion) ? timedChip(true) : null),
+      showValues ? element("span", { className: "muted tiny" }, criterionValue(criterion)) : null,
+      showValues && criterion.type !== "species" && criterion.type !== "level" && criterion.type !== "pets" && !done
+        ? bar(Math.min(1, Number(criterion.value ?? 0) / criterion.n), describeCriterion(criterion, species, { quest }), "thin") : null);
+  }));
+}
+
+function tierBlock(kind, index, tier, { reached, current, showValues, species }) {
+  return element("div", { className: `tier${reached ? " reached" : ""}${current ? " current" : ""}` },
+    element("div", { className: "tier-head" },
+      element("span", { "aria-hidden": "true" }, reached ? "✅" : STAGE_ICONS[index + 1]),
+      element("strong", {}, `${STAGES[index + 1]}`),
+      element("span", { className: "muted tiny grow" }, index === 0 ? "hatches the egg" : index === 2 ? "completes this pet" : "evolves"),
+      reached ? element("span", { className: "muted tiny" }, "reached") : current && showValues
+        ? element("span", { className: "muted tiny" }, `${Math.round(tierFraction(tier) * 100)}%`) : null),
+    criteriaList(tier.criteria || tier, species, { showValues: showValues && current, quest: true }));
+}
+
+export function openSpecies(store, speciesId, { userId = store.user.id } = {}) {
+  const sheet = createSheet("Pet");
+  let busy = false;
+  function render() {
+    const state = petState(store, userId);
+    const species = state.speciesById(speciesId);
+    if (!species) { sheet.close(); return; }
+    const mineView = userId === store.user.id;
+    const row = state.pet(speciesId);
+    const stage = row?.stage ?? 0;
+    const questing = state.quest?.species_id === speciesId;
+    const unlock = state.member.unlocks[speciesId];
+    const saved = !questing ? state.member.saved?.[speciesId] : null;
+    const progress = questing ? state.quest.tiers : saved;
+    const rarity = rarityOf(species.rarity);
+    sheet.heading.textContent = species.name;
+    const tiers = species.tiers.map((list, index) => tierBlock(species, index,
+      progress ? progress[index] : { criteria: list },
+      { reached: stage > index, current: Boolean(progress) && stage === index, showValues: Boolean(progress), species: state.species }));
+    const actions = [];
+    if (mineView && stage < 3 && !questing) {
+      const choose = button(stage > 0 ? `Keep raising the ${species.name}` : `Choose the ${species.name} egg`, () => chooseEgg(store, species, { after: () => sheet.close() }), "button");
+      choose.disabled = !unlock?.met || busy;
+      actions.push(choose);
+    }
+    if (mineView && stage >= 1 && !row.favorite) {
+      actions.push(button("★ Make favorite companion", async () => {
+        busy = true;
+        await store.mutate("set_favorite_pet", { p_species: species.id }, `${species.emoji} ${species.name} is your companion now.`);
+        busy = false;
+      }, "button secondary"));
+    }
+    sheet.body.replaceChildren(...[
+      element("div", { className: "species-hero" },
+        petAvatar(species, stage, { size: "xl", locked: !unlock?.met && stage === 0 }),
+        element("div", {},
+          element("span", { className: "rarity-chip", style: `--rarity:${rarity.color}` }, rarity.label),
+          tagChips(species),
+          element("p", { className: "muted small" }, species.blurb),
+          element("p", { className: "small" }, stage > 0 ? `${STAGE_ICONS[stage]} ${mineView ? "You" : store.nameFor(userId)} raised it to ${STAGES[stage]}${row?.favorite ? " · ★ favorite" : ""}`
+            : questing ? "🥚 Incubating now" : ""))),
+      questing ? element("p", { className: "muted small" },
+        `Quest started ${state.quest.started_on}.${timedAhead(species, stage).length ? " ⏱ Timed goals count this egg's own weeks and months from that day." : ""}`)
+        : saved && stage < 3 ? element("p", { className: "muted small" }, "⏸ Paused. Counted progress is saved; timed goals start over when you pick it again.") : null,
+      element("h3", { className: "section-label" }, "Raise it"),
+      ...tiers,
+      element("h3", { className: "section-label" }, unlock?.met ? "Unlock ✓" : "Unlock 🔒"),
+      criteriaList(unlock?.criteria || species.unlock, state.species, { showValues: Boolean(unlock) }),
+      element("p", { className: "muted tiny" }, "Unlock requirements count your whole history. Counted goals (cups, steps, tasks, goal days…) add up only while you raise this pet and are kept if you switch. ⏱ Timed goals use the egg's own weeks/months starting the day you pick it, so a week or month you already finished can't be reused, and they reset if you switch."),
+      actions.length ? element("div", { className: "controls stretch" }, ...actions) : null].filter(Boolean));
+  }
+  const unsubscribe = store.subscribe(render);
+  sheet.dialog.addEventListener("close", unsubscribe);
+  sheet.open();
+}
+
+export async function chooseEgg(store, species, { after } = {}) {
+  const { quest, member } = petState(store);
+  if (quest && quest.species_id !== species.id) {
+    const timed = timedAhead(quest.species, quest.stage);
+    if (timed.length) {
+      const goals = timed.map((criterion) => describeCriterion(criterion, [], { quest: true }).toLowerCase()).join("; ");
+      const ok = await confirmSheet("Switch eggs?",
+        `Are you sure? Your progress on the timed quest for the ${quest.species.name} (${goals}) will be reset. Counted progress like cups, steps and tasks is kept.`,
+        `Switch to ${species.name}`, { danger: true });
+      if (!ok) return;
+    }
+  }
+  const resumed = Boolean(member.saved?.[species.id]);
+  const result = await store.mutate("choose_egg", { p_species: species.id },
+    resumed ? `🥚 Back to raising the ${species.name}. Saved progress kept!` : `🥚 ${species.name} egg chosen. Its quest starts today!`);
+  if (result) after?.();
+}
+
+function speciesTile(store, species, state, userId) {
+  const row = state.pet(species.id);
+  const stage = row?.stage ?? 0;
+  const questing = state.quest?.species_id === species.id;
+  const unlocked = state.unlocked(species.id);
+  const status = stage === 3 ? "🌟 Legendary" : questing ? `🥚 ${stage ? STAGES[stage] : "Incubating"}`
+    : stage > 0 ? `${STAGE_ICONS[stage]} ${STAGES[stage]}` : row ? "⏸ Paused egg" : unlocked ? "Available" : "🔒 Locked";
+  const timed = speciesTags(species).some((tag) => tag.id === "timed");
+  return element("button", { type: "button", className: `species-tile${unlocked || stage ? "" : " locked"}${questing ? " questing" : ""}${timed ? " timed" : ""}`,
+    "data-species": species.id, "aria-label": `${species.name}: ${status}`,
+    style: `--rarity:${rarityOf(species.rarity).color}`, onClick: () => openSpecies(store, species.id, { userId }) },
+  timed ? element("span", { className: "timed-badge", "aria-hidden": "true" }, "⏱ Timed") : null,
+  petAvatar(species, questing && stage === 0 ? 0 : Math.max(stage, 1), { size: "md", locked: !unlocked && !stage }),
+  element("strong", { className: "small" }, species.name),
+  element("span", { className: "muted tiny" }, status),
+  element("span", { className: "tag-icons", "aria-hidden": "true",
+    title: speciesTags(species).filter((tag) => tag.id !== "timed").map((tag) => tag.label).join(", ") },
+  speciesTags(species).filter((tag) => tag.id !== "timed").map((tag) => tag.icon).join(" ")));
+}
+
+export function questCard(store, { userId = store.user.id, compact = false } = {}) {
+  const state = petState(store, userId);
+  const mineView = userId === store.user.id;
+  if (!state.quest) {
+    return element("button", { type: "button", className: "quest-card empty", onClick: () => openCompendium(store) },
+      element("span", { className: "big-emoji", "aria-hidden": "true" }, "🥚"),
+      element("span", { className: "grow" },
+        element("strong", {}, mineView ? (state.hatched.length ? "Pick your next egg" : "Pick your first egg") : "No egg right now"),
+        element("span", { className: "muted small" }, `${state.hatched.length} of ${state.species.length} pets hatched`)),
+      element("span", { className: "chevron", "aria-hidden": "true" }, "›"));
+  }
+  const { species, stage } = state.quest;
+  const next = nextTier(state.quest);
+  const fraction = tierFraction(next.tier);
+  const pending = next.tier.criteria.filter((criterion) => Number(criterion.value ?? 0) < criterion.n);
+  return element("button", { type: "button", className: "quest-card", "data-quest": species.id,
+    onClick: () => openSpecies(store, species.id, { userId }) },
+  petAvatar(species, stage, { size: compact ? "sm" : "md" }),
+  element("span", { className: "grow quest-text" },
+    element("strong", {}, `${species.name} ${stage ? `· ${STAGES[stage]}` : "egg"} → ${STAGES[next.stage]}`,
+      timedAhead(species, stage).length ? timedChip() : null),
+    bar(fraction, `${species.name} progress to ${STAGES[next.stage]}`),
+    compact ? null : element("span", { className: "muted tiny" }, pending.length
+      ? pending.slice(0, 2).map((criterion) => `${describeCriterion(criterion, state.species, { quest: true })} (${criterionValue(criterion)})`).join(" · ")
+      : "Ready! Refreshing…")),
+  element("span", { className: "muted small" }, `${Math.round(fraction * 100)}%`));
+}
+
+export function openCompendium(store, { tab = "eggs" } = {}) {
+  const sheet = createSheet("Pet compendium", { page: true });
+  let current = tab;
+  const filters = new Set();
+  let availableOnly = false;
+  function filterBar(state) {
+    const chip = (label, pressed, onClick, className = "") => {
+      const node = button(label, () => { onClick(); render(); }, `filter-chip${className}`);
+      node.setAttribute("aria-pressed", String(pressed));
+      return node;
+    };
+    return element("div", { className: "filter-chips", role: "group", "aria-label": "Filter eggs" },
+      chip("Available", availableOnly, () => { availableOnly = !availableOnly; }),
+      ...PET_TAGS.map((tag) => chip(`${tag.icon} ${tag.label}`, filters.has(tag.id),
+        () => { if (filters.has(tag.id)) filters.delete(tag.id); else filters.add(tag.id); }, tag.id === "timed" ? " timed" : "")));
+  }
+  const matches = (species, state) => {
+    const tags = speciesTags(species).map((tag) => tag.id);
+    if ([...filters].some((id) => !tags.includes(id))) return false;
+    return !availableOnly || (state.unlocked(species.id) && (state.pet(species.id)?.stage ?? 0) < 3);
+  };
+  function render() {
+    const { data } = store;
+    if (!data.state) return;
+    if (!data.pets.ready) {
+      sheet.body.replaceChildren(element("p", { className: "muted" }, "Pets need the pets database update (see the README)."));
+      return;
+    }
+    const partner = data.profiles.find((profile) => profile.id !== store.user.id);
+    const tabs = [["eggs", "Eggs"], ["mine", "My pets"], ...(partner ? [["partner", store.nameFor(partner.id)]] : [])];
+    const segmented = element("div", { className: "segmented" }, ...tabs.map(([id, label]) => {
+      const segment = button(label, () => { current = id; render(); }, "segment");
+      segment.setAttribute("aria-pressed", String(current === id));
+      return segment;
+    }));
+    const userId = current === "partner" && partner ? partner.id : store.user.id;
+    const state = petState(store, userId);
+    const summary = element("p", { className: "muted small" },
+      `${state.hatched.length} of ${state.species.length} hatched · ${state.legendary.length} legendary`);
+    let content;
+    if (current === "eggs") {
+      const filtered = state.species.filter((species) => matches(species, state));
+      const filtering = filters.size > 0 || availableOnly;
+      content = [questCard(store), filterBar(state),
+        filtering ? element("div", { className: "filter-summary muted small" },
+          `${filtered.length} of ${state.species.length} pets match`,
+          button("Clear", () => { filters.clear(); availableOnly = false; render(); }, "link-button")) : null,
+        filtering && !filtered.length ? element("p", { className: "empty-state muted" }, "No pets match all of those tags.") : null,
+        ...RARITIES.map((rarity) => {
+          const list = filtered.filter((species) => species.rarity === rarity.id);
+          if (!list.length) return null;
+          const level = list[0].unlock.find((criterion) => criterion.type === "level")?.n;
+          return element("section", { className: "rarity-group", style: `--rarity:${rarity.color}` },
+            element("h3", { className: "group-title rarity-title" }, `${rarity.label}${level > 1 ? ` · level ${level}+` : ""}`),
+            element("div", { className: "species-grid" }, ...list.map((species) => speciesTile(store, species, state, userId))));
+        })];
+    } else {
+      const shown = state.mine.filter((row) => row.stage >= 1 || row.questing || state.member.saved?.[row.species_id])
+        .sort((a, b) => b.stage - a.stage || String(a.hatched_at).localeCompare(String(b.hatched_at)));
+      content = [
+        current === "partner" ? questCard(store, { userId }) : null,
+        shown.length
+          ? element("div", { className: "species-grid" }, ...shown.map((row) => speciesTile(store, state.speciesById(row.species_id), state, userId)))
+          : element("div", { className: "empty-state" }, element("p", {}, current === "partner" ? "No pets hatched yet." : "Hatch your first egg to start your collection."),
+            current === "mine" ? button("Browse eggs", () => { current = "eggs"; render(); }, "button secondary") : null),
+      ];
+    }
+    sheet.body.replaceChildren(segmented, summary, ...content.filter(Boolean));
+  }
+  const unsubscribe = store.subscribe(render);
+  sheet.dialog.addEventListener("close", unsubscribe);
+  sheet.open();
+  return sheet;
+}

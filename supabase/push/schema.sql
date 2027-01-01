@@ -1,0 +1,450 @@
+-- Install after the main and calendar schemas. Run as the database owner.
+begin;
+
+create schema if not exists push_private;
+revoke all on schema push_private from public, anon, authenticated;
+
+create table if not exists public.push_preferences (
+  user_id uuid primary key references auth.users(id) on delete cascade,
+  enabled boolean not null default false,
+  task_lead_minutes integer not null default 60 check (task_lead_minutes between 0 and 10080),
+  calendar_lead_minutes integer not null default 15 check (calendar_lead_minutes between 0 and 10080)
+);
+
+create table if not exists public.push_items (
+  item_key text primary key check (length(item_key) between 1 and 200),
+  kind text not null check (kind in ('task', 'calendar')),
+  title text not null check (length(title) between 1 and 200),
+  occurs_at timestamptz not null,
+  active boolean not null default true,
+  revision uuid not null default gen_random_uuid(),
+  published_at timestamptz not null default now()
+);
+
+create table if not exists public.push_item_recipients (
+  item_key text not null references public.push_items(item_key) on delete cascade,
+  user_id uuid not null references auth.users(id) on delete cascade,
+  primary key (item_key, user_id)
+);
+
+create table if not exists public.push_item_settings (
+  user_id uuid not null references auth.users(id) on delete cascade,
+  item_key text not null references public.push_items(item_key) on delete cascade,
+  enabled boolean not null default true,
+  lead_minutes integer check (lead_minutes between 0 and 10080),
+  primary key (user_id, item_key),
+  foreign key (item_key, user_id) references public.push_item_recipients(item_key, user_id) on delete cascade
+);
+
+create table if not exists public.push_devices (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users(id) on delete cascade,
+  endpoint text not null unique check (length(endpoint) between 1 and 2048),
+  p256dh text not null check (length(p256dh) between 80 and 100),
+  auth_key text not null check (length(auth_key) between 20 and 30),
+  created_at timestamptz not null default now()
+);
+
+-- A revision changes only when notification content or its scheduled instant changes.
+create or replace function push_private.item_revision() returns trigger
+language plpgsql set search_path = '' as $$
+begin
+  if (new.kind, new.title, new.occurs_at, new.active)
+     is distinct from (old.kind, old.title, old.occurs_at, old.active) then
+    new.revision := gen_random_uuid();
+  else
+    new.revision := old.revision;
+  end if;
+  new.published_at := now();
+  return new;
+end $$;
+drop trigger if exists push_item_revision on public.push_items;
+create trigger push_item_revision before update on public.push_items
+for each row execute function push_private.item_revision();
+
+-- Bound the amount of fan-out and reject non-browser push destinations.
+create or replace function push_private.check_device() returns trigger
+language plpgsql set search_path = '' as $$
+begin
+  if new.endpoint !~ '^https://(fcm[.]googleapis[.]com|updates[.]push[.]services[.]mozilla[.]com|([a-z0-9-]+[.])*push[.]apple[.]com|([a-z0-9-]+[.])*notify[.]windows[.]com)(/[^[:space:]#]*)?$'
+     or new.p256dh !~ '^[A-Za-z0-9_-]+={0,2}$'
+     or new.auth_key !~ '^[A-Za-z0-9_-]+={0,2}$' then
+    raise exception 'invalid push subscription' using errcode = '22023';
+  end if;
+  if tg_op = 'UPDATE' and (new.id <> old.id or new.user_id <> old.user_id) then
+    raise exception 'device ownership cannot change' using errcode = '22023';
+  end if;
+  perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended(new.user_id::text, 127));
+  if (select count(*) from public.push_devices d where d.user_id = new.user_id and d.id <> new.id) >= 20 then
+    raise exception 'device limit reached' using errcode = '22023';
+  end if;
+  return new;
+end $$;
+drop trigger if exists push_check_device on public.push_devices;
+create trigger push_check_device before insert or update on public.push_devices
+for each row execute function push_private.check_device();
+
+alter table public.push_preferences enable row level security;
+alter table public.push_items enable row level security;
+alter table public.push_item_recipients enable row level security;
+alter table public.push_item_settings enable row level security;
+alter table public.push_devices enable row level security;
+revoke all on public.push_preferences, public.push_items, public.push_item_recipients,
+  public.push_item_settings, public.push_devices from public, anon, authenticated;
+grant select, insert, update, delete on public.push_preferences, public.push_item_settings,
+  public.push_devices to authenticated;
+grant select on public.push_items, public.push_item_recipients to authenticated;
+grant all on public.push_preferences, public.push_items, public.push_item_recipients,
+  public.push_item_settings, public.push_devices to service_role;
+
+drop policy if exists push_preferences_own on public.push_preferences;
+drop policy if exists push_devices_own on public.push_devices;
+drop policy if exists push_recipients_own on public.push_item_recipients;
+drop policy if exists push_items_recipient on public.push_items;
+drop policy if exists push_settings_own on public.push_item_settings;
+create policy push_preferences_own on public.push_preferences for all to authenticated
+  using (public.is_member() and user_id = auth.uid())
+  with check (public.is_member() and user_id = auth.uid());
+create policy push_devices_own on public.push_devices for all to authenticated
+  using (public.is_member() and user_id = auth.uid())
+  with check (public.is_member() and user_id = auth.uid());
+create policy push_recipients_own on public.push_item_recipients for select to authenticated
+  using (public.is_member() and user_id = auth.uid());
+create policy push_items_recipient on public.push_items for select to authenticated
+  using (public.is_member() and exists (
+    select 1 from public.push_item_recipients r where r.item_key = push_items.item_key and r.user_id = auth.uid()
+  ));
+create policy push_settings_own on public.push_item_settings for all to authenticated
+  using (public.is_member() and user_id = auth.uid())
+  with check (public.is_member() and user_id = auth.uid() and exists (
+    select 1 from public.push_item_recipients r where r.item_key = push_item_settings.item_key and r.user_id = auth.uid()
+  ));
+
+create table if not exists push_private.deliveries (
+  id bigint generated always as identity primary key,
+  item_key text not null references public.push_items(item_key) on delete cascade,
+  revision uuid not null,
+  device_id uuid not null references public.push_devices(id) on delete cascade,
+  state text not null default 'pending' check (state in ('pending','leased','sent','failed')),
+  attempts integer not null default 0,
+  next_attempt timestamptz not null default now(),
+  lease_id uuid,
+  lease_until timestamptz,
+  unique (item_key, revision, device_id)
+);
+create index if not exists push_deliveries_ready on push_private.deliveries (next_attempt) where state in ('pending', 'leased');
+create table if not exists push_private.test_limits (
+  user_id uuid primary key references auth.users(id) on delete cascade,
+  last_test timestamptz not null
+);
+
+-- BEGIN RECONCILIATION ADAPTER
+create table if not exists public.push_sources (
+  source_key text primary key,
+  kind text not null check (kind in ('task', 'calendar')),
+  task_id uuid unique,
+  calendar_id text,
+  event_id text,
+  check ((kind = 'task' and task_id is not null and calendar_id is null and event_id is null)
+      or (kind = 'calendar' and task_id is null and calendar_id is not null and event_id is not null))
+);
+-- Calendar IDs and instance IDs need not fit in a PostgreSQL btree index entry.
+alter table public.push_sources drop constraint if exists push_sources_calendar_id_event_id_key;
+create table if not exists public.push_source_settings (
+  user_id uuid not null references auth.users(id) on delete cascade,
+  source_key text not null references public.push_sources(source_key) on delete cascade,
+  enabled boolean not null default true,
+  lead_minutes integer check (lead_minutes between 0 and 10080),
+  primary key (user_id, source_key)
+);
+alter table public.push_sources enable row level security;
+alter table public.push_source_settings enable row level security;
+revoke all on public.push_sources, public.push_source_settings from public, anon, authenticated;
+grant select on public.push_sources to authenticated;
+grant select, insert, update, delete on public.push_source_settings to authenticated;
+grant all on public.push_sources, public.push_source_settings to service_role;
+
+drop policy if exists push_source_visible on public.push_sources;
+drop policy if exists push_source_settings_own on public.push_source_settings;
+create policy push_source_visible on public.push_sources for select to authenticated
+using (public.is_member() and (
+  (kind = 'task' and exists (
+    select 1 from public.task_assignments a join public.tasks t on t.id = a.task_id
+    where a.user_id = auth.uid() and a.task_id = push_sources.task_id and t.deleted_at is null
+  )) or (kind = 'calendar' and exists (
+    select 1 from public.calendar_events e
+    where e.calendar_id = push_sources.calendar_id and e.event_id = push_sources.event_id
+  ))
+));
+create policy push_source_settings_own on public.push_source_settings for all to authenticated
+using (public.is_member() and user_id = auth.uid()
+  and exists (select 1 from public.push_sources s where s.source_key = push_source_settings.source_key))
+with check (public.is_member() and user_id = auth.uid()
+  and exists (select 1 from public.push_sources s where s.source_key = push_source_settings.source_key));
+
+create table if not exists push_private.projections (
+  item_key text primary key references public.push_items(item_key) on delete cascade,
+  source_key text not null references public.push_sources(source_key),
+  user_id uuid not null references auth.users(id) on delete cascade,
+  local_date date
+);
+create index if not exists push_projections_source_user on push_private.projections (source_key, user_id);
+
+-- Used both by reconciliation and immediately before each network send.
+create or replace function push_private.source_eligible(
+  p_source text, p_user uuid, p_day date, p_when timestamptz, p_title text
+) returns boolean language sql stable security definer set search_path = '' as $$
+  select exists (
+    select 1 from public.push_sources s
+    join public.profiles p on p.id = p_user
+    where s.source_key = p_source and public.is_active_member(p_user) and (
+      (s.kind = 'task' and exists (
+        select 1 from public.tasks t join public.task_assignments a
+          on a.task_id = t.id and a.user_id = p_user
+        where t.id = s.task_id and t.deleted_at is null and t.title = p_title
+          and p_day is not null
+          and ((p_day + 1)::timestamp - interval '1 second') at time zone p.timezone = p_when
+          and not exists (select 1 from public.task_voids v
+            where v.task_id = t.id and v.user_id = p_user and v.local_date = p_day)
+          and (
+            (t.kind = 'daily' and not exists (
+              select 1 from public.completions c where c.task_id = t.id and c.user_id = p_user
+                and c.local_date = p_day and c.completed
+            )) or
+            (t.kind = 'once' and t.due_date = p_day and not coalesce((
+              select c.completed from public.completions c
+              where c.task_id = t.id and c.user_id = p_user and c.local_date <= p_day
+              order by c.local_date desc limit 1
+            ), false)) or
+            (t.kind in ('weekly', 'x_per_week') and extract(isodow from p_day) = 7 and
+              (select count(*) from public.completions c
+                where c.task_id = t.id and c.user_id = p_user and c.completed
+                  and c.local_date between p_day - 6 and p_day) < t.target)
+          )
+      )) or (s.kind = 'calendar' and exists (
+        select 1 from public.calendar_events e
+        where e.calendar_id = s.calendar_id and e.event_id = s.event_id
+          and coalesce(nullif(btrim(e.title), ''), 'Calendar event')::text <> ''
+          and left(coalesce(nullif(btrim(e.title), ''), 'Calendar event'), 200) = p_title
+          and coalesce(e.start_at, (e.start_date + time '09:00') at time zone p.timezone) = p_when
+      ))
+    )
+  )
+$$;
+revoke all on function push_private.source_eligible(text,uuid,date,timestamptz,text)
+  from public, anon, authenticated, service_role;
+
+-- Called only by the owner/owner-run cron; never accepts recipients from clients.
+create or replace function push_private.reconcile(p_now timestamptz default now())
+returns void language plpgsql security definer set search_path = '' as $$
+begin
+  if p_now is null then raise exception 'p_now must not be null'; end if;
+  -- Match the source writers' transaction locks; never observe a partial snapshot.
+  perform pg_catalog.pg_advisory_xact_lock(7102498194332201);
+  perform pg_catalog.pg_advisory_xact_lock(772091641);
+  create temporary table if not exists push_stage (
+    item_key text primary key, source_key text not null, user_id uuid not null,
+    local_date date, kind text not null, title text not null, occurs_at timestamptz not null
+  ) on commit drop;
+  truncate table pg_temp.push_stage;
+
+  insert into public.push_sources(source_key, kind, task_id)
+    select 'task:' || t.id::text, 'task', t.id
+    from public.tasks t where t.deleted_at is null
+      and exists (select 1 from public.task_assignments a where a.task_id = t.id)
+    on conflict (source_key) do nothing;
+  insert into public.push_sources(source_key, kind, calendar_id, event_id)
+    select 'calendar:' || encode(sha256(convert_to(jsonb_build_array(e.calendar_id, e.event_id)::text, 'UTF8')), 'hex'),
+      'calendar', e.calendar_id, e.event_id
+    from public.calendar_events e
+    on conflict (source_key) do nothing;
+
+  insert into pg_temp.push_stage(item_key, source_key, user_id, local_date, kind, title, occurs_at)
+  select 'r:task:' || t.id::text || ':' || p.id::text || ':' || to_char(d.day, 'YYYY-MM-DD'),
+    s.source_key, p.id, d.day, 'task', t.title, d.deadline
+  from public.tasks t
+  join public.task_assignments a on a.task_id = t.id
+  join public.profiles p on p.id = a.user_id
+  join public.push_sources s on s.task_id = t.id
+  cross join lateral (
+    select ((p_now at time zone p.timezone)::date + n) as day,
+      ((((p_now at time zone p.timezone)::date + n + 1)::timestamp - interval '1 second')
+        at time zone p.timezone) as deadline
+    from generate_series(0, 9) n
+  ) d
+  where t.deleted_at is null and d.deadline >= p_now - interval '24 hours'
+    and (t.kind = 'daily' or (t.kind = 'once' and t.due_date = d.day)
+      or (t.kind in ('weekly', 'x_per_week') and extract(isodow from d.day) = 7))
+    and push_private.source_eligible(s.source_key, p.id, d.day, d.deadline, t.title);
+
+  insert into pg_temp.push_stage(item_key, source_key, user_id, local_date, kind, title, occurs_at)
+  select 'r:cal:' || substring(s.source_key from 10) || ':' || p.id::text,
+    s.source_key, p.id, null, 'calendar', event.title, event.starts
+  from public.calendar_events e
+  join public.push_sources s on s.kind = 'calendar' and s.calendar_id = e.calendar_id and s.event_id = e.event_id
+  cross join public.profiles p
+  cross join lateral (
+    select left(coalesce(nullif(btrim(e.title), ''), 'Calendar event'), 200) as title,
+      coalesce(e.start_at, (e.start_date + time '09:00') at time zone p.timezone) as starts
+  ) event
+  where event.starts between p_now - interval '24 hours' and p_now + interval '10 days'
+    and push_private.source_eligible(s.source_key, p.id, null, event.starts, event.title);
+
+  insert into public.push_items(item_key, kind, title, occurs_at, active)
+    select item_key, kind, title, occurs_at, true from pg_temp.push_stage order by item_key
+    on conflict (item_key) do update set kind = excluded.kind, title = excluded.title,
+      occurs_at = excluded.occurs_at, active = true
+    where (public.push_items.kind, public.push_items.title, public.push_items.occurs_at, public.push_items.active)
+      is distinct from (excluded.kind, excluded.title, excluded.occurs_at, true);
+  insert into push_private.projections(item_key, source_key, user_id, local_date)
+    select item_key, source_key, user_id, local_date from pg_temp.push_stage
+    on conflict (item_key) do update set source_key = excluded.source_key,
+      user_id = excluded.user_id, local_date = excluded.local_date;
+  insert into public.push_item_recipients(item_key, user_id)
+    select item_key, user_id from pg_temp.push_stage on conflict do nothing;
+  update public.push_items i set active = false
+    where i.active and exists (select 1 from push_private.projections p where p.item_key = i.item_key)
+      and not exists (select 1 from pg_temp.push_stage s where s.item_key = i.item_key);
+  delete from public.push_item_recipients r using push_private.projections p
+    where r.item_key = p.item_key
+      and not exists (select 1 from pg_temp.push_stage s where s.item_key = r.item_key and s.user_id = r.user_id);
+  delete from public.push_items i using push_private.projections p
+    where i.item_key = p.item_key and not i.active and i.occurs_at < p_now - interval '9 days';
+end $$;
+revoke all on function push_private.reconcile(timestamptz) from public, anon, authenticated, service_role;
+-- END RECONCILIATION ADAPTER
+
+-- A trusted adapter publishes a complete snapshot of an individual source item.
+create or replace function public.push_publish_item(
+  p_item_key text, p_kind text, p_title text, p_occurs_at timestamptz,
+  p_active boolean, p_recipient_ids uuid[]
+) returns void language plpgsql security definer set search_path = '' as $$
+begin
+  if p_recipient_ids is null or array_position(p_recipient_ids, null) is not null then
+    raise exception 'recipient IDs must be a non-null array without nulls' using errcode = '22023';
+  end if;
+  perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended(p_item_key, 128));
+  insert into public.push_items(item_key, kind, title, occurs_at, active)
+    values (p_item_key, p_kind, p_title, p_occurs_at, p_active)
+  on conflict (item_key) do update set
+    kind = excluded.kind, title = excluded.title, occurs_at = excluded.occurs_at, active = excluded.active;
+  delete from public.push_item_recipients
+    where item_key = p_item_key and not (user_id = any(p_recipient_ids));
+  insert into public.push_item_recipients(item_key, user_id)
+    select p_item_key, u from unnest(p_recipient_ids) as u
+    on conflict do nothing;
+end $$;
+
+-- Service-only: create due work and lease a bounded batch, including abandoned leases.
+create or replace function public.push_claim(p_limit integer default 25)
+returns table (delivery_id bigint, lease_id uuid)
+language plpgsql security definer set search_path = '' as $$
+begin
+  delete from push_private.deliveries q using public.push_items i
+    where q.item_key = i.item_key and i.occurs_at < now() - interval '7 days';
+  update push_private.deliveries q set state = 'failed', lease_id = null, lease_until = null
+    where q.state = 'leased' and q.lease_until <= now() and q.attempts >= 5;
+  insert into push_private.deliveries(item_key, revision, device_id)
+  select i.item_key, i.revision, d.id
+  from public.push_items i
+  join public.push_item_recipients r on r.item_key = i.item_key
+  join public.push_preferences p on p.user_id = r.user_id and p.enabled
+  join public.push_devices d on d.user_id = r.user_id
+  left join public.push_item_settings s on s.item_key = i.item_key and s.user_id = r.user_id
+  left join push_private.projections pr on pr.item_key = i.item_key
+  left join public.push_source_settings ss on ss.source_key = pr.source_key and ss.user_id = r.user_id
+  where i.active and coalesce(s.enabled, true) and coalesce(ss.enabled, true) and public.is_active_member(r.user_id)
+    and (pr.item_key is null or (pr.user_id = r.user_id
+      and push_private.source_eligible(pr.source_key, pr.user_id, pr.local_date, i.occurs_at, i.title)))
+    and i.occurs_at - make_interval(mins => coalesce(s.lead_minutes, ss.lead_minutes,
+      case i.kind when 'task' then p.task_lead_minutes else p.calendar_lead_minutes end)) <= now()
+    and i.occurs_at >= now() - interval '24 hours'
+  order by i.item_key, d.id
+  on conflict (item_key, revision, device_id) do nothing;
+
+  return query
+  with selected as (
+    select q.id from push_private.deliveries q
+    where ((q.state = 'pending' and q.next_attempt <= now())
+       or (q.state = 'leased' and q.lease_until <= now()))
+      and q.attempts < 5
+    order by q.next_attempt, q.id
+    for update skip locked limit greatest(1, least(coalesce(p_limit,25), 100))
+  )
+  update push_private.deliveries q
+    set state = 'leased', lease_id = gen_random_uuid(), lease_until = now() + interval '2 minutes',
+        attempts = q.attempts + 1
+  from selected where q.id = selected.id
+  returning q.id, q.lease_id;
+end $$;
+
+-- Recheck entitlement, settings and revision immediately before network delivery.
+create or replace function public.push_delivery(p_id bigint, p_lease uuid)
+returns table (endpoint text, p256dh text, auth_key text, title text, kind text, item_key text, occurs_at timestamptz)
+language sql security definer set search_path = '' as $$
+  select d.endpoint, d.p256dh, d.auth_key, i.title, i.kind, i.item_key, i.occurs_at
+  from push_private.deliveries q
+  join public.push_devices d on d.id = q.device_id
+  join public.push_items i on i.item_key = q.item_key and i.revision = q.revision and i.active
+  join public.push_item_recipients r on r.item_key = i.item_key and r.user_id = d.user_id
+  join public.push_preferences p on p.user_id = d.user_id and p.enabled
+  left join public.push_item_settings s on s.item_key = i.item_key and s.user_id = d.user_id
+  left join push_private.projections pr on pr.item_key = i.item_key
+  left join public.push_source_settings ss on ss.source_key = pr.source_key and ss.user_id = d.user_id
+  where q.id = p_id and q.state = 'leased' and q.lease_id = p_lease and q.lease_until > now()
+    and coalesce(s.enabled, true) and coalesce(ss.enabled, true) and public.is_active_member(d.user_id)
+    and (pr.item_key is null or (pr.user_id = d.user_id
+      and push_private.source_eligible(pr.source_key, pr.user_id, pr.local_date, i.occurs_at, i.title)))
+    and i.occurs_at >= now() - interval '24 hours'
+    and i.occurs_at - make_interval(mins => coalesce(s.lead_minutes, ss.lead_minutes,
+      case i.kind when 'task' then p.task_lead_minutes else p.calendar_lead_minutes end)) <= now()
+$$;
+
+-- If a preference change moved the fire time into the future, retry instead of losing it.
+create or replace function public.push_finish(
+  p_id bigint, p_lease uuid, p_result text,
+  p_endpoint text default null, p_p256dh text default null, p_auth_key text default null
+)
+returns void language plpgsql security definer set search_path = '' as $$
+declare q push_private.deliveries%rowtype;
+begin
+  if p_result not in ('sent','retry','expired','cancel','failed') then raise exception 'invalid result'; end if;
+  select * into q from push_private.deliveries
+    where id = p_id and state = 'leased' and lease_id = p_lease for update;
+  if not found then return; end if;
+  if p_result = 'expired' then
+    delete from public.push_devices where id = q.device_id and endpoint = p_endpoint
+      and p256dh = p_p256dh and auth_key = p_auth_key;
+    -- If the device was replaced during the send, retain it and reconsider the work.
+    delete from push_private.deliveries where id = q.id;
+  elsif p_result = 'cancel' then
+    -- Removing the row permits re-creation if a setting or membership is later restored.
+    delete from push_private.deliveries where id = q.id;
+  else
+    update push_private.deliveries set
+      state = case when p_result = 'sent' then 'sent' when p_result = 'failed' or attempts >= 5 then 'failed' else 'pending' end,
+      next_attempt = now() + (least(3600, 30 * power(2, greatest(0, attempts - 1))) * interval '1 second'),
+      lease_id = null, lease_until = null where id = q.id;
+  end if;
+end $$;
+
+-- Atomic per-account rate limit; test always targets only the authenticated account.
+create or replace function public.push_test_devices(p_user_id uuid)
+returns table (endpoint text, p256dh text, auth_key text)
+language plpgsql security definer set search_path = '' as $$
+begin
+  if not public.is_active_member(p_user_id) then raise exception 'not a member' using errcode = '42501'; end if;
+  insert into push_private.test_limits(user_id, last_test) values (p_user_id, now())
+  on conflict (user_id) do update set last_test = excluded.last_test
+    where push_private.test_limits.last_test <= now() - interval '60 seconds';
+  if not found then raise exception 'test rate limited' using errcode = 'P0001'; end if;
+  return query select d.endpoint, d.p256dh, d.auth_key from public.push_devices d where d.user_id = p_user_id;
+end $$;
+
+revoke all on function public.push_claim(integer), public.push_delivery(bigint,uuid),
+  public.push_finish(bigint,uuid,text,text,text,text), public.push_test_devices(uuid),
+  public.push_publish_item(text,text,text,timestamptz,boolean,uuid[]) from public, anon, authenticated;
+grant execute on function public.push_claim(integer), public.push_delivery(bigint,uuid),
+  public.push_finish(bigint,uuid,text,text,text,text), public.push_test_devices(uuid),
+  public.push_publish_item(text,text,text,timestamptz,boolean,uuid[]) to service_role;
+commit;

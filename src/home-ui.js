@@ -1,0 +1,155 @@
+import { creatureForm, creatureMood, levelProgress } from "./creature.js";
+import { goalsHomeCard } from "./goals-ui.js";
+import { openCompendium, petAvatar, petState, questCard, STAGES } from "./pets-ui.js";
+import { rivalryCard } from "./rivalry-ui.js";
+import { todayAgenda } from "./task-model.js";
+import { button, element } from "./ui.js";
+import { completionToggle, openTaskActions, openTaskForm, taskLabel } from "./tasks-ui.js";
+import { openWaterSheet } from "./water-ui.js";
+
+function progressBar(fraction, label) {
+  const bar = element("div", { className: "progress", role: "progressbar", "aria-label": label,
+    "aria-valuemin": 0, "aria-valuemax": 100, "aria-valuenow": Math.round(fraction * 100) },
+  element("span", { style: `width:${Math.max(0, Math.min(1, fraction)) * 100}%` }));
+  return bar;
+}
+
+function stat(icon, value, label, onClick) {
+  return element("button", { type: "button", className: "stat-pill", onClick, "aria-label": `${value} ${label}` },
+    element("span", { className: "stat-icon", "aria-hidden": "true" }, icon),
+    element("strong", {}, value),
+    element("span", { className: "muted tiny" }, label));
+}
+
+export function mountHome(container, store, { goTo, openCheckIn }) {
+  let checkIn = null;
+  const hero = element("section", { className: "hero" });
+  const stats = element("div", { className: "stat-row" });
+  const checkInRow = element("div");
+  const today = element("section", { className: "group" });
+  const partner = element("section", { className: "group" });
+  const waiting = element("section", { className: "group" });
+  const egg = element("section", { className: "group" });
+  const entries = element("div", { className: "entry-row" },
+    element("button", { type: "button", className: "entry-button", "data-open": "stats", onClick: () => goTo("stats") },
+      element("span", { className: "big-emoji", "aria-hidden": "true" }, "📊"),
+      element("span", { className: "grow" }, element("strong", {}, "Stats"), element("span", { className: "muted tiny" }, "Graphs & history")),
+      element("span", { className: "chevron", "aria-hidden": "true" }, "›")),
+    element("button", { type: "button", className: "entry-button", "data-open": "compendium", onClick: () => openCompendium(store) },
+      element("span", { className: "big-emoji", "aria-hidden": "true" }, "🐾"),
+      element("span", { className: "grow" }, element("strong", {}, "Pets"), element("span", { className: "muted tiny entry-count" }, "Compendium")),
+      element("span", { className: "chevron", "aria-hidden": "true" }, "›")));
+  const goals = goalsHomeCard(store, { openCheckIn, openWater: () => openWaterSheet(store) });
+  const rivalry = rivalryCard(store);
+  container.replaceChildren(hero, stats, entries, checkInRow, goals.node, egg, today, waiting, partner, rivalry.node);
+
+  function renderCheckIn() {
+    if (!checkIn) { checkInRow.replaceChildren(); return; }
+    checkInRow.replaceChildren(element("button", { type: "button",
+      className: `checkin-button${checkIn.done ? " done" : ""}`, onClick: openCheckIn },
+    element("span", { className: "big-emoji", "aria-hidden": "true" }, checkIn.done ? "✅" : "📝"),
+    element("span", { className: "checkin-text" },
+      element("strong", {}, checkIn.done ? "Yesterday logged" : checkIn.started ? "Finish yesterday's check-in" : "Log yesterday's check-in"),
+      element("span", { className: "muted small" }, checkIn.done
+        ? `+${checkIn.earned} XP from your goals`
+        : "Sleep, steps & screen time vs your goals")),
+    element("span", { className: "chevron", "aria-hidden": "true" }, "›")));
+  }
+
+  function render(data) {
+    const { state, user } = { state: data.state, user: store.user };
+    const agenda = todayAgenda(data.tasks, data.assignments, user.id, state.local_date, data.completions, data.voids);
+    const required = agenda.filter((item) => item.required);
+    const lastResult = data.dayResults.filter((row) => row.user_id === user.id).at(-1);
+    const mood = creatureMood({ done: required.filter((item) => item.done).length, total: required.length,
+      streak: state.streak, lastOutcome: lastResult?.outcome, hour: new Date().getHours() });
+    const progress = levelProgress(Number(state.xp));
+    const form = creatureForm(progress.level);
+    const pets = data.pets.ready ? petState(store) : null;
+    const companion = pets?.favorite;
+    hero.className = `hero mood-${mood.key}`;
+    hero.replaceChildren(
+      element("div", { className: "creature-stage" },
+        companion
+          ? element("button", { type: "button", className: "creature companion", "aria-label": `${companion.species.name}, your companion, feeling ${mood.key}`,
+            onClick: () => openCompendium(store, { tab: "mine" }) }, petAvatar(companion.species, companion.row.stage, { size: "hero" }))
+          : element("div", { className: "creature", role: "img", "aria-label": `${form.name}, feeling ${mood.key}` }, form.emoji),
+        element("span", { className: "mood-face", "aria-hidden": "true" }, mood.face)),
+      element("div", { className: "hero-info" },
+        element("p", { className: "speech" }, mood.message),
+        element("p", { className: "level-line" }, element("strong", {}, `Level ${progress.level}`),
+          ` · ${companion ? `${companion.species.name}${companion.row.stage === 3 ? " 👑" : ` (${STAGES[companion.row.stage]})`}` : form.name}`),
+        progressBar(progress.fraction, "Progress to next level"),
+        element("p", { className: "muted tiny" },
+          `${progress.current.toLocaleString()} / ${progress.needed.toLocaleString()} XP · ${progress.toNext.toLocaleString()} to level ${progress.level + 1}`)));
+    stats.replaceChildren(
+      stat("🔥", String(state.streak), "day streak", () => goTo("stats")),
+      stat("🪙", Number(state.coins).toLocaleString(), "coins", () => goTo("shop")),
+      stat("⭐", Number(state.xp).toLocaleString(), "total XP", () => goTo("stats")),
+      stat("❄️", String(state.freezes), state.freezes === 1 ? "freeze" : "freezes", () => goTo("shop")));
+
+    egg.hidden = !pets;
+    if (pets) {
+      entries.querySelector(".entry-count").textContent = `${pets.hatched.length}/${pets.species.length} hatched`;
+      egg.replaceChildren(
+        element("div", { className: "group-head" },
+          element("h3", { className: "group-title" }, pets.quest ? "🥚 Your egg" : "🥚 Eggs"),
+          button("Compendium ›", () => openCompendium(store), "link-button")),
+        questCard(store));
+    }
+
+    const doneCount = agenda.filter((item) => item.done).length;
+    today.replaceChildren(
+      element("div", { className: "group-head" },
+        element("h3", { className: "group-title" }, "Today"),
+        element("span", { className: "muted small" }, agenda.length ? `${doneCount} of ${agenda.length} done` : "")),
+      agenda.length
+        ? element("div", { className: "list-card" }, ...agenda.map(({ task, status }) =>
+          element("article", { className: `task${status.completed ? " done" : ""}` },
+            completionToggle(store, task, status),
+            element("button", { type: "button", className: "task-body link-body", onClick: () => openTaskActions(store, task) },
+              element("strong", {}, task.title),
+              element("span", { className: "muted small" }, taskLabel(store, task, status))))))
+        : element("div", { className: "empty-state" },
+          element("p", {}, "Nothing on your list today."),
+          button("+ Add a task", () => openTaskForm(store), "button secondary")));
+
+    const open = data.purchases.filter((purchase) => !purchase.fulfilled_at);
+    waiting.hidden = !open.length;
+    waiting.replaceChildren(
+      element("div", { className: "group-head" },
+        element("h3", { className: "group-title" }, "🎁 Rewards to enjoy"),
+        button("Shop ›", () => goTo("shop"), "link-button")),
+      element("div", { className: "list-card" }, ...open.map((purchase) =>
+        element("div", { className: "row" },
+          element("span", { className: "row-emoji" }, purchase.emoji),
+          element("span", { className: "grow" }, element("strong", {}, purchase.title),
+            element("span", { className: "muted small" }, ` · ${purchase.buyer === user.id ? "you bought this" : `${store.nameFor(purchase.buyer)} bought this`}`))))));
+
+    const partners = data.profiles.filter((profile) => profile.id !== user.id);
+    partner.hidden = !partners.length;
+    partner.replaceChildren(element("h3", { className: "group-title" }, "Together"),
+      ...partners.map((profile) => {
+        const theirs = todayAgenda(data.tasks, data.assignments, profile.id, state.local_date, data.completions, data.voids);
+        const theirForm = creatureForm(levelProgress(Number(profile.xp)).level);
+        const theirPet = pets ? petState(store, profile.id).favorite : null;
+        return element("div", { className: "partner-card" },
+          theirPet
+            ? petAvatar(theirPet.species, theirPet.row.stage, { size: "sm" })
+            : element("span", { className: "partner-creature", "aria-hidden": "true" }, theirForm.emoji),
+          element("div", { className: "grow" },
+            element("strong", {}, store.nameFor(profile.id)),
+            element("p", { className: "muted small" },
+              `Lv ${levelProgress(Number(profile.xp)).level} ${theirPet ? theirPet.species.name : theirForm.name} · 🔥 ${profile.streak} · ⭐ ${Number(profile.xp).toLocaleString()} XP`),
+            theirs.length ? progressBar(theirs.filter((item) => item.done).length / theirs.length, "Partner progress today") : null),
+          element("span", { className: "muted small" }, theirs.length
+            ? `${theirs.filter((item) => item.done).length}/${theirs.length}` : "free day"));
+      }));
+  }
+
+  const unsubscribe = store.subscribe(render);
+  return {
+    setCheckIn(status) { checkIn = status; renderCheckIn(); },
+    dispose() { unsubscribe(); goals.dispose(); rivalry.dispose(); },
+  };
+}
