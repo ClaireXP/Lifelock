@@ -6,7 +6,7 @@ import {
   percentOfGoal, perfectDaysToEarn, resolveLayout, streakSeries, sumByDate, weeklyDetail,
 } from "../src/stats.js";
 import { todayAgenda } from "../src/task-model.js";
-import { countHits, dayCriteria, keepsStreak, tierReward, todayCriteria } from "../src/streak-tiers.js";
+import { countHits, dayCriteria, keepsStreak, liveStreak, tierReward, todayCriteria } from "../src/streak-tiers.js";
 import { HOME_SECTIONS, normalizeOrder } from "../src/home-order.js";
 
 test("levels match the database formula and report progress to the next level", () => {
@@ -65,6 +65,11 @@ test("today's criteria: water/steps/tasks count now, sleep and screen come from 
   assert.equal(checkedIn.status.sleep, "met", "last night's sleep (logged this morning) counts for today");
   assert.equal(checkedIn.status.screen, "missed");
   assert.equal(checkedIn.met, 3);
+  assert.equal(checkedIn.safe, true);
+  data.state = { local_date: "2025-03-03" };
+  assert.equal(liveStreak(data, "a", 0), 1, "a safe today counts before it settles");
+  data.goals.logs[0].steps = 100;
+  assert.equal(liveStreak(data, "a", 4), 4, "not safe yet: only settled days");
 });
 
 test("stat series bucket rows by day for one member", () => {

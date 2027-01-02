@@ -723,7 +723,9 @@ try {
   await page.getByRole("button", { name: "Home", exact: true }).click();
   await page.locator("#home-panel").getByText("Read together", { exact: true }).waitFor();
   await shot("home");
-  await page.getByText("🏁 Next streak milestone: 3 days (2 to go) · +15 XP, +10 coins").waitFor();
+  // 1 settled day + today, which is already safe.
+  await page.getByText("🏁 Next streak milestone: 3 days (1 to go) · +15 XP, +10 coins").waitFor();
+  assert.equal(await page.locator("#home-panel .streak-count strong").textContent(), "2", "a safe today counts right away");
   await page.locator("#home-panel .streak-banner").getByLabel("Tasks: met today").waitFor();
   assert.match(await page.locator("#home-panel .streak-banner").textContent(), /3\/5 \+5 · 4\/5 \+10 · 5\/5 \+15/, "each tier shows its flat reward");
   await page.locator("#home-panel .streak-banner").getByLabel(/^Sleep: (met today|not met this morning)/).waitFor(); // this morning's check-in logged last night's sleep

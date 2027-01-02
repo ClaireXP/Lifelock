@@ -1,3 +1,4 @@
+import { liveStreak } from "./streak-tiers.js";
 import { ACCENTS, currentAccent, normalizeColor } from "./accent.js";
 import { chart, sparkline } from "./charts.js";
 import { levelProgress } from "./creature.js";
@@ -90,8 +91,8 @@ function goalCard(id, icon, title, format, note) {
 
 const CARDS = [
   { id: "streak", icon: "🔥", title: "Streak history", build(ctx) {
-    const people = [{ name: "You", current: Number(ctx.data.state.streak) || 0, id: ctx.userId }];
-    if (ctx.partnerId) people.push({ name: ctx.partnerName, current: Number(ctx.partner.streak) || 0, id: ctx.partnerId });
+    const people = [{ name: "You", current: liveStreak(ctx.data, ctx.userId, ctx.data.state.streak), id: ctx.userId }];
+    if (ctx.partnerId) people.push({ name: ctx.partnerName, current: liveStreak(ctx.data, ctx.partnerId, ctx.partner.streak), id: ctx.partnerId });
     for (const entry of people) entry.longest = longestStreak(ctx.data.dayResults, entry.id, entry.current);
     const [me, them] = people;
     const cell = (value, label) => element("div", { className: "streak-cell" },

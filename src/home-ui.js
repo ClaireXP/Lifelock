@@ -193,7 +193,7 @@ export function mountHome(container, store, { goTo, openCheckIn, calendarSync })
       petHead,
       goalsList ? element("div", { className: "hero-foot" }, goalsList) : null);
     const myName = store.myName() || "You";
-    const best = Math.max(Number(state.streak) || 0, ...data.dayResults
+    const best = Math.max((Number(state.streak) || 0) + (live.safe ? 1 : 0), ...data.dayResults
       .filter((row) => row.user_id === user.id).map((row) => Number(row.streak) || 0));
     me.setAttribute("aria-label", `${myName}: Level ${progress.level}, longest streak ${best} days, ${Number(state.xp).toLocaleString()} total XP. ${progress.toNext.toLocaleString()} XP to level ${progress.level + 1}. Open stats: graphs & history`);
     me.replaceChildren(
@@ -211,7 +211,9 @@ export function mountHome(container, store, { goTo, openCheckIn, calendarSync })
       stat("🪙", Number(state.coins).toLocaleString(), "coins", () => goTo("shop")),
       stat("⭐", xpToday(data, user.id).toLocaleString(), "XP today", () => goTo("stats")),
       stat("❄️", String(state.freezes), state.freezes === 1 ? "freeze" : "freezes", () => goTo("shop")));
-    const streak = Number(state.streak);
+    const settled = Number(state.streak) || 0;
+    // Today counts as soon as it's safe; the server adds it when the day settles.
+    const streak = settled + (live.safe ? 1 : 0);
     const next = nextMilestone(streak);
     const togo = next.streak - streak;
     const previous = [...STREAK_MILESTONES].reverse().find((item) => item.streak <= streak)?.streak ?? 0;
@@ -220,8 +222,8 @@ export function mountHome(container, store, { goTo, openCheckIn, calendarSync })
     const needsCheckIn = tiers.pending && !tiers.pending.checkedIn;
     const todayLine = needsCheckIn ? `📝 Check in to lock in yesterday (${tiers.pending.hits}/5 so far)`
       : safe ? `✓ ${live.met}/5 today. Your streak is safe!`
-        : live.met >= STREAK_NEEDS ? `${live.met}/5 today · finish your ✅ tasks to ${streak ? "keep it going" : "start one"}`
-        : `${live.met}/5 today · ${STREAK_NEEDS - live.met}+${live.met ? " more" : ""}${live.tasksMet ? "" : " incl. ✅ tasks"} to ${streak ? "keep it going" : "start one"}${state.freezes ? ` · ❄️ ${state.freezes} freeze${state.freezes === 1 ? "" : "s"} as backup` : ""}`;
+        : live.met >= STREAK_NEEDS ? `${live.met}/5 today · finish your ✅ tasks to ${settled ? "keep it going" : "start one"}`
+        : `${live.met}/5 today · ${STREAK_NEEDS - live.met}+${live.met ? " more" : ""}${live.tasksMet ? "" : " incl. ✅ tasks"} to ${settled ? "keep it going" : "start one"}${state.freezes ? ` · ❄️ ${state.freezes} freeze${state.freezes === 1 ? "" : "s"} as backup` : ""}`;
     const chips = element("span", { className: "criteria-chips" }, ...CRITERIA.map(({ id, icon, label }) => {
       const status = live.status[id];
       const run = Number(tiers.mini[id] || 0);

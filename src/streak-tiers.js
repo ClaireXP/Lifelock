@@ -61,6 +61,12 @@ export function checkedIn(data, userId, day) {
   return Boolean(health?.steps != null && health.steps_confirmed) || Boolean(rowFor(data.water?.logs, userId, day)?.confirmed);
 }
 
+// The settled streak plus today once today is already safe (the server adds it when the day settles).
+export function liveStreak(data, userId, settled) {
+  const base = Number(settled) || 0;
+  try { return base + (todayCriteria(data, userId, data.state.local_date).safe ? 1 : 0); } catch { return base; }
+}
+
 // Today so far. Sleep and screen time come from this morning's check-in: "later" until it's done.
 export function todayCriteria(data, userId, today) {
   const agenda = todayAgenda(data.tasks, data.assignments, userId, today, data.completions, data.voids);
