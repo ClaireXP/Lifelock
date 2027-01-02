@@ -16,20 +16,27 @@ export function levelProgress(xp) {
   return { level, current: xp - start, needed: next - start, toNext: next - xp, fraction: (xp - start) / (next - start) };
 }
 
-export function creatureMood({ done, total, streak, lastOutcome, hour }) {
-  const left = total - done;
-  const plural = (n) => `${n} thing${n === 1 ? "" : "s"}`;
-  if (total === 0) return { key: "chill", face: "😌", message: "Nothing due today. Enjoy the free day!" };
-  if (left === 0) {
-    return streak >= 6
-      ? { key: "ecstatic", face: "🤩", message: "Everything's done and the streak is on fire!" }
-      : { key: "happy", face: "😄", message: "All done for today. So proud of you!" };
+// Mood follows the streak tier: the latest scored day (3/5 keeps the streak, 5/5 is perfect),
+// with a nudge to check in while yesterday is waiting and a worry late in an empty day.
+export function creatureMood({ last, pending, today, hour }) {
+  const hits = last?.snapshot?.hits;
+  const todayLine = today ? ` Today: ${today.met}/5 so far.` : "";
+  if (pending && !pending.checkedIn) {
+    return { key: "sleepy", face: "🥱", message: `Morning! Check in to lock in yesterday (${pending.hits}/5 so far).` };
   }
-  if (lastOutcome === "missed" && done === 0) {
-    return { key: "sad", face: "🥺", message: `We missed yesterday. Let's bounce back: ${plural(left)} to do.` };
+  if (today && hour >= 20 && today.met === 0) {
+    return { key: "worried", face: "😰", message: "Nothing done today yet. 3 of 5 keeps the streak!" };
   }
-  if (hour >= 20) return { key: "worried", face: "😰", message: `${plural(left)} left before midnight!` };
-  if (done > 0) return { key: "hopeful", face: "🙂", message: `Nice start! ${plural(left)} to go.` };
-  if (hour < 11) return { key: "sleepy", face: "🥱", message: `Good morning! ${plural(left)} on today's list.` };
-  return { key: "curious", face: "👀", message: `Ready when you are: ${plural(left)} today.` };
+  if (!last) return { key: "curious", face: "👀", message: `Hit 3 of your 5 goals to start a streak.${todayLine}` };
+  if (today && hour >= 15 && today.met === 2) {
+    return { key: "watching", face: "👀", message: "One more goal today keeps the streak. I'm watching! 👀" };
+  }
+  if (last.outcome === "frozen") return { key: "relieved", face: "😮‍💨", message: `Phew, a freeze saved the streak.${todayLine}` };
+  if (last.outcome === "missed") {
+    return { key: "sad", face: "🥺", message: `${hits != null ? `Only ${hits}/5 last time. ` : ""}Let's bounce back!${todayLine}` };
+  }
+  if (hits == null) return { key: "happy", face: "😄", message: `Streak's alive!${todayLine}` };
+  if (hits >= 5) return { key: "ecstatic", face: "🤩", message: `Perfect 5/5! Full streak reward.${todayLine}` };
+  if (hits === 4) return { key: "happy", face: "😄", message: `4/5, a great day!${todayLine}` };
+  return { key: "content", face: "🙂", message: `3/5 kept the streak alive.${todayLine}` };
 }

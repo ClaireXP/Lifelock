@@ -5,6 +5,7 @@ import {
   completionSeries, cumulative, dateRange, earnHint, perfectDaysToEarn, resolveLayout, streakSeries, sumByDate,
 } from "../src/stats.js";
 import { todayAgenda } from "../src/task-model.js";
+import { countHits, dayCriteria, tierReward, todayCriteria } from "../src/streak-tiers.js";
 
 test("levels match the database formula and report progress to the next level", () => {
   assert.equal(levelForXp(0), 1);
@@ -14,16 +15,43 @@ test("levels match the database formula and report progress to the next level", 
   assert.deepEqual(levelProgress(150), { level: 2, current: 50, needed: 150, toNext: 100, fraction: 50 / 150 });
 });
 
-test("creature mood reflects today's progress, streak, and time of day", () => {
-  const mood = (overrides) => creatureMood({ done: 0, total: 3, streak: 2, lastOutcome: "rewarded", hour: 14, ...overrides }).key;
-  assert.equal(mood({ total: 0 }), "chill");
-  assert.equal(mood({ done: 3 }), "happy");
-  assert.equal(mood({ done: 3, streak: 6 }), "ecstatic");
-  assert.equal(mood({ lastOutcome: "missed" }), "sad");
-  assert.equal(mood({ done: 1, hour: 21 }), "worried");
-  assert.equal(mood({ done: 1 }), "hopeful");
-  assert.equal(mood({ hour: 8 }), "sleepy");
-  assert.equal(mood({}), "curious");
+test("creature mood follows the streak tier, the pending check-in and today's progress", () => {
+  const day = (outcome, hits) => ({ outcome, snapshot: { hits } });
+  const mood = (overrides) => creatureMood({ last: day("rewarded", 4), pending: null,
+    today: { met: 1 }, hour: 10, ...overrides }).key;
+  assert.equal(mood({ last: day("rewarded", 5) }), "ecstatic");
+  assert.equal(mood({}), "happy");
+  assert.equal(mood({ last: day("rewarded", 3) }), "content");
+  assert.equal(mood({ last: day("missed", 2) }), "sad");
+  assert.equal(mood({ last: day("frozen", 1) }), "relieved");
+  assert.equal(mood({ last: null }), "curious");
+  assert.equal(mood({ pending: { hits: 2, checkedIn: false } }), "sleepy");
+  assert.equal(mood({ pending: { hits: 2, checkedIn: true } }), "happy");
+  assert.equal(mood({ today: { met: 0 }, hour: 21 }), "worried");
+  assert.equal(mood({ today: { met: 2 }, hour: 16 }), "watching");
+  assert.equal(mood({ today: { met: 2 }, hour: 9 }), "happy");
+});
+
+test("tier rewards pay a third per goal past two, including milestone bonuses", () => {
+  assert.equal(tierReward(1, 2), 0);
+  assert.equal(tierReward(1, 3), 4);
+  assert.equal(tierReward(1, 4), 7);
+  assert.equal(tierReward(1, 5), 11);
+  assert.equal(tierReward(7, 5), 67);
+  assert.equal(tierReward(7, 3), 22);
+});
+
+test("today's criteria: water/steps/tasks count now, sleep and screen wait for the check-in", () => {
+  const data = {
+    tasks: [], assignments: [], completions: [], voids: [],
+    goals: { targets: [{ user_id: "a", metric: "steps", daily_target: 5000 }, { user_id: "a", metric: "water", daily_target: 8 }],
+      logs: [{ user_id: "a", local_date: "2025-03-03", steps: 6000 }] },
+    water: { logs: [{ user_id: "a", local_date: "2025-03-03", cups: 3, goal_cups: 8 }] },
+  };
+  const result = todayCriteria(data, "a", "2025-03-03");
+  assert.deepEqual(result.status, { water: "open", steps: "met", screen: "later", sleep: "later", tasks: "met" });
+  assert.equal(result.met, 2);
+  assert.equal(countHits(dayCriteria(data, "a", "2025-03-03", false)), 1);
 });
 
 test("stat series bucket rows by day for one member", () => {

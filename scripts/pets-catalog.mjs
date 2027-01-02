@@ -2,6 +2,9 @@
 //
 // Requirements are space-separated "type:n" tokens (a few types take an argument: "type.arg:n").
 //   level:n                you are at least level n            (unlock only)
+//   pet_level:n            one of your pets is at least level n (unlock only)
+//   species_level.<id>:n   your <id> is at least level n       (unlock only)
+//                          A pet's XP is the XP you earned on the days you were raising it.
 //   pets:n                 you've hatched n different pets     (unlock only)
 //   species.<id>:stage     you've raised <id> to stage 1 baby, 2 grown or 3 legendary (unlock only)
 //   cups:n  steps:n        total water cups / steps logged
@@ -62,12 +65,12 @@ const ROSTER = [
   ["octopus", "🐙", "Octopus", "rare", "", "all_goal_days:4 tasks:20", "all_goal_days:10 tasks:50", "all_goal_weeks:2 tasks:100", "Eight arms, zero missed tasks."],
 
   ["lion", "🦁", "Lion", "epic", "best_streak:14", "best_streak:14", "best_streak:21", "best_streak:30 all_goal_weeks:2", "King of the streak."],
-  ["tiger", "🐯", "Tiger", "epic", "species.cat:3", "steps:200000", "steps:400000 all_goal_weeks:1", "steps:700000 all_goal_weeks:3", "A cat that got serious about cardio."],
+  ["tiger", "🐯", "Tiger", "epic", "species.cat:3 species_level.cat:5", "steps:200000", "steps:400000 all_goal_weeks:1", "steps:700000 all_goal_weeks:3", "A cat that got serious about cardio."],
   ["eagle", "🦅", "Eagle", "epic", "species.owl:1", "goal_days.screen:20", "goal_days.screen:40", "goal_days.screen:60 all_goal_weeks:2", "Sees far, scrolls little."],
   ["shark", "🦈", "Shark", "epic", "species.dolphin:1", "cups:200", "cups:400 all_goal_weeks:2", "cups:600 all_goal_months:1", "Never stops swimming."],
   ["whale", "🐋", "Whale", "epic", "species.dolphin:2", "cups:300", "cups:600", "cups:1000 all_goal_weeks:3", "The biggest drinker in the sea."],
   ["elephant", "🐘", "Elephant", "epic", "checkins:14", "checkins:30", "checkins:60", "checkins:90", "Never forgets a check-in."],
-  ["gorilla", "🦍", "Gorilla", "epic", "all_goal_weeks:1", "all_goal_days:10", "all_goal_days:20", "all_goal_days:35", "Strong habits, gentle heart."],
+  ["gorilla", "🦍", "Gorilla", "epic", "all_goal_weeks:1 pet_level:5", "all_goal_days:10", "all_goal_days:20", "all_goal_days:35", "Strong habits, gentle heart."],
   ["polar_bear", "🐻‍❄️", "Polar bear", "epic", "species.penguin:2", "goal_days.sleep:25 goal_days.water:25", "goal_days.sleep:45 goal_days.water:45", "all_goal_weeks:4", "Hibernates responsibly."],
   ["swan", "🦢", "Swan", "epic", "species.duck:3", "all_goal_weeks:1", "all_goal_weeks:3", "all_goal_weeks:5", "The duck's glow-up."],
   ["mammoth", "🦣", "Mammoth", "epic", "species.elephant:1", "steps:300000", "steps:700000", "steps:1200000", "Walked across an ice age."],
@@ -75,12 +78,12 @@ const ROSTER = [
 
   ["dragon", "🐉", "Dragon", "legendary", "species.lizard:3", "all_goal_days:7", "all_goal_weeks:2", "perfect_month.15:1", "One perfect month with 15 perfect days. Fire included."],
   ["unicorn", "🦄", "Unicorn", "legendary", "species.horse:3", "all_goal_weeks:2", "all_goal_months:1", "perfect_month.20:1", "The horse believed."],
-  ["phoenix", "🐦‍🔥", "Phoenix", "legendary", "species.chick:3", "best_streak:21", "best_streak:45", "best_streak:75", "Rises from every missed day."],
+  ["phoenix", "🐦‍🔥", "Phoenix", "legendary", "species.chick:3 pet_level:8", "best_streak:21", "best_streak:45", "best_streak:75", "Rises from every missed day."],
   ["t_rex", "🦖", "T-Rex", "legendary", "species.lizard:2", "steps:500000", "steps:1000000", "steps:2000000 all_goal_months:1", "Tiny arms, huge step count."],
   ["sauropod", "🦕", "Sauropod", "legendary", "species.whale:1", "cups:500", "cups:1000", "cups:1500 all_goal_months:1", "Long neck, long drinks."],
   ["squid", "🦑", "Giant squid", "legendary", "species.octopus:3", "all_goal_days:20", "all_goal_months:1", "all_goal_months:2", "Lurks in the deepest streaks."],
 
-  ["elder_dragon", "🐲", "Elder dragon", "mythic", "species.dragon:3", "perfect_month.20:1", "all_goal_months:2", "perfect_month.25:2", "Only two perfect months can wake it."],
+  ["elder_dragon", "🐲", "Elder dragon", "mythic", "species.dragon:3 species_level.dragon:10", "perfect_month.20:1", "all_goal_months:2", "perfect_month.25:2", "Only two perfect months can wake it."],
   ["dodo", "🦤", "Dodo", "mythic", "best_streak:30", "best_streak:30", "best_streak:60", "best_streak:100", "Brought back from extinction by pure consistency."],
 ];
 
@@ -93,7 +96,7 @@ export function parseRequirements(text) {
     const [, type, arg, n] = match;
     const criterion = { type, n: Number(n) };
     if (type === "goal_days") criterion.metric = arg;
-    else if (type === "species") criterion.id = arg;
+    else if (type === "species" || type === "species_level") criterion.id = arg;
     else if (type === "perfect_month") criterion.days = Number(arg);
     else if (arg) throw new Error(`Unexpected argument in ${token}`);
     return criterion;

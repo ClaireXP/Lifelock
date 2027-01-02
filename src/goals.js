@@ -13,12 +13,12 @@ export const PERIODS = [
 export const METRICS = [
   { id: "water", icon: "💧", label: "Water", color: "#38b6ff", atMost: false, today: true,
     column: "cups", goalColumn: "goal_cups", min: 1, max: 30 },
+  { id: "steps", icon: "👟", label: "Steps", color: "#35c98f", atMost: false, today: true,
+    column: "steps", goalColumn: "step_goal", min: 1000, max: 100000 },
   { id: "screen", icon: "📱", label: "Screen time", color: "#ff9f43", atMost: true,
     column: "screen_minutes", goalColumn: "screen_goal", min: 15, max: 1440 },
   { id: "sleep", icon: "😴", label: "Sleep", color: "#b084ff", atMost: false,
     column: "sleep_minutes", goalColumn: "sleep_goal", min: 60, max: 1440 },
-  { id: "steps", icon: "👟", label: "Steps", color: "#35c98f", atMost: false, today: true,
-    column: "steps", goalColumn: "step_goal", min: 1000, max: 100000 },
 ];
 
 export const metricById = (id) => METRICS.find((metric) => metric.id === id);

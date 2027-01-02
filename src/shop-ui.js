@@ -151,8 +151,9 @@ export function mountShop(container, store) {
         element("span", { className: "muted tiny" }, `+${earnedThisMonth.toLocaleString()} earned this month · ❄️ ${data.state.freezes} freeze${data.state.freezes === 1 ? "" : "s"}`)),
       element("details", { className: "more" }, element("summary", {}, "How do I earn coins?"),
         element("ul", { className: "muted small" },
-          element("li", {}, "Finish all your tasks for the day: 10 coins + 1 per streak day (max 40)."),
-          element("li", {}, "Every 7-day streak adds a bonus: 50, 100, 150… (max 300)."),
+          element("li", {}, "Hit at least 3 of your 5 daily goals (water, steps, screen time, sleep, tasks) to keep your streak."),
+          element("li", {}, "A streak day pays 10 coins + 1 per streak day (max 40): ⅓ for 3/5, ⅔ for 4/5, all of it for 5/5."),
+          element("li", {}, "Every 7-day streak adds a bonus: 50, 100, 150… (max 300), scaled the same way."),
           element("li", {}, `Streak milestones add a little extra: ${STREAK_MILESTONES.map((item) => item.streak).join(", ")} days, then every 100.`),
           element("li", {}, "The day after you level up, your reward is doubled."),
           element("li", {}, "Health check-ins earn XP, not coins."))));

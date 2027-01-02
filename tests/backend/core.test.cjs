@@ -465,8 +465,11 @@ async function main () {
 
   await owner()
   await exec(fs.readFileSync(migration.replace('000000_lifelock_core', '000005_lifelock_pets'), 'utf8'))
-  await exec(fs.readFileSync(path.resolve(__dirname, '../../supabase/pets/species.sql'), 'utf8'))
-  await exec(fs.readFileSync(path.resolve(__dirname, '../../supabase/pets/species.sql'), 'utf8'))
+  // Pet level requirements need migration 000019, which runs later in this file.
+  const speciesBefore19 = fs.readFileSync(path.resolve(__dirname, '../../supabase/pets/species.sql'), 'utf8')
+    .replace(/,\{"type":"(pet_level|species_level)"[^}]*\}/g, '')
+  await exec(speciesBefore19)
+  await exec(speciesBefore19)
   assert.ok((await one('select count(*)::int as n from public.pet_species')).n >= 50, 'species seed is re-runnable')
   const petDay = "(now() at time zone 'UTC')::date"
   const overview = async () => (await one('select public.pet_overview() as r')).r
@@ -865,6 +868,102 @@ async function main () {
   assert.equal((await one(`select public.postpone_task('${errand}','2030-03-12','test password') as r`)).r.updated, true)
   assert.equal((await one(`select due_date::text as d from public.tasks where id='${errand}'`)).d, '2030-03-12')
   await exec(saveErrand('2030-03-12', '09:00'))
+  await owner()
+
+  const tiersSql = fs.readFileSync(migration.replace('000000_lifelock_core', '000018_lifelock_streak_tiers'), 'utf8')
+  await exec(tiersSql)
+  await exec(tiersSql)
+  assert.equal((await one(`select count(*)::int as n from public.tasks t where t.deleted_at is null and t.id in
+    (select task_id from public.water_settings union select task_id from public.step_settings)`)).n, 0,
+  'water and steps are goals, not tasks')
+  const T = "(now() at time zone 'UTC')::date"
+  await exec(`
+    update public.profiles set timezone='UTC', streak=4, xp=0, coins=0, freezes=0, next_settle_date=${T}-3 where id='${A}';
+    delete from public.ledger where user_id='${A}';
+    delete from public.day_results where user_id='${A}';
+    delete from public.task_assignments where user_id='${A}';
+    delete from public.health_logs where user_id='${A}';
+    delete from public.water_logs where user_id='${A}';
+    delete from public.goal_bonuses where user_id='${A}';
+    delete from public.health_goals where user_id='${A}';
+    insert into public.health_goals(user_id,metric,daily_target,started_on) values
+      ('${A}','water',8,${T}-30),('${A}','steps',5000,${T}-30),('${A}','sleep',420,${T}-30),('${A}','screen',120,${T}-30);
+    insert into public.water_logs(user_id,local_date,cups,goal_cups,confirmed) values ('${A}',${T}-3,8,8,true),('${A}',${T}-2,2,8,true);
+    insert into public.health_logs(user_id,local_date,steps,step_goal,sleep_minutes,screen_minutes) values
+      ('${A}',${T}-3,6000,5000,480,60),('${A}',${T}-2,1000,5000,480,60);
+  `)
+  await exec(`select lifelock_private.settle_user('${A}', 10)`)
+  const tierDays = async () => rows(`select local_date = ${T}-3 as d1, outcome, streak, xp_awarded::int as xp, snapshot
+    from public.day_results where user_id='${A}' order by local_date`)
+  let scored = await tierDays()
+  assert.deepEqual(scored.map(r => [r.outcome, r.streak, r.xp]), [['rewarded', 5, 15], ['rewarded', 6, 5], ['pending', 6, 0]],
+    '5/5 pays the full 15, 3/5 pays a third of 16; yesterday waits for its check-in')
+  assert.equal(scored[0].snapshot.hits, 5)
+  assert.deepEqual(scored[0].snapshot.milestone, { streak: 5, xp: 20, coins: 15 })
+  assert.deepEqual(scored[1].snapshot.criteria, { water: false, steps: false, sleep: true, screen: true, tasks: true })
+  assert.deepEqual(scored[1].snapshot.mini, { water: 0, steps: 0, sleep: 2, screen: 2, tasks: 2 })
+  let tierProfile = await one(`select streak, xp::int, coins::int from public.profiles where id='${A}'`)
+  assert.deepEqual(tierProfile, { streak: 6, xp: 40, coins: 35 })
+  await exec(`insert into public.health_logs(user_id,local_date,sleep_minutes) values ('${A}',${T}-1,300);
+    select lifelock_private.settle_user('${A}', 10)`)
+  assert.equal((await tierDays())[2].outcome, 'pending', 'screen time still missing from the check-in')
+  await exec(`update public.health_logs set screen_minutes=200 where user_id='${A}' and local_date=${T}-1;
+    select lifelock_private.settle_user('${A}', 10)`)
+  scored = await tierDays()
+  assert.deepEqual([scored[2].outcome, scored[2].streak, scored[2].snapshot.hits], ['missed', 0, 1])
+  assert.deepEqual(scored[2].snapshot.mini, { water: 0, steps: 0, sleep: 0, screen: 0, tasks: 3 })
+  await exec(`update public.profiles set freezes=1, next_settle_date=${T}-2 where id='${A}';
+    delete from public.day_results where user_id='${A}' and local_date>=${T}-2;
+    update public.health_logs set sleep_minutes=null, screen_minutes=null where user_id='${A}' and local_date=${T}-2;
+    select lifelock_private.settle_user('${A}', 10)`)
+  scored = await tierDays()
+  assert.deepEqual(scored.slice(1).map(r => r.outcome), ['frozen', 'missed'],
+    'a day without its check-in is scored at the end of the next day; a freeze covers 1/5')
+  await asUser(A)
+  await exec(`select public.save_water_settings(70, 170, 'metric', null)`)
+  await owner()
+  assert.equal((await one(`select count(*)::int as n from public.tasks where deleted_at is null and title like '%Drink water%'`)).n, 0)
+
+  const petXpSql = fs.readFileSync(migration.replace('000000_lifelock_core', '000019_lifelock_pet_xp'), 'utf8')
+  await exec(petXpSql)
+  await exec(petXpSql)
+  await exec(fs.readFileSync(path.resolve(__dirname, '../../supabase/pets/species.sql'), 'utf8'))
+  await exec(`
+    delete from public.pet_quests where user_id='${A}';
+    delete from public.ledger where user_id='${A}';
+    insert into public.pets(user_id, species_id, stage) values ('${A}','cat',1),('${A}','dog',0) on conflict do nothing;
+    insert into public.pet_quests(user_id, species_id, started_on, ended_on) values
+      ('${A}','cat',${T}-10,${T}-6),('${A}','dog',${T}-5,null);
+    insert into public.ledger(user_id, local_date, kind, xp_delta) values
+      ('${A}',${T}-12,'day_reward',20),('${A}',${T}-8,'day_reward',100),('${A}',${T}-7,'day_reward',50),('${A}',${T}-3,'day_reward',30);
+  `)
+  assert.deepEqual((await one(`select lifelock_private.pet_xp_map('${A}', ${T}) as m`)).m, { cat: 150, dog: 30 },
+    'a pet earns the XP from the days it was being raised')
+  const petValue = async c => Number((await one(`select lifelock_private.pet_value('${A}', '${JSON.stringify(c)}'::jsonb, null, null, ${T}) as v`)).v)
+  assert.equal(await petValue({ type: 'pet_level', n: 2 }), 2)
+  assert.equal(await petValue({ type: 'species_level', id: 'cat', n: 2 }), 2)
+  assert.equal(await petValue({ type: 'species_level', id: 'dog', n: 2 }), 1)
+  assert.equal(await petValue({ type: 'species_level', id: 'owl', n: 1 }), 0, 'a pet you never raised has no level')
+  await asUser(A)
+  const xpOverview = (await one('select public.pet_overview() as o')).o
+  assert.equal(xpOverview.members.find(m => m.user_id === A).pet_xp.cat, 150)
+  await owner()
+
+  const accentSql = fs.readFileSync(migration.replace('000000_lifelock_core', '000020_lifelock_profile_accent'), 'utf8')
+  await exec(accentSql)
+  await exec(accentSql)
+  await asUser(A)
+  await exec(`select public.set_accent('#FF6B9A')`)
+  await fails(`select public.set_accent('red')`, /accent must look like/)
+  await asUser(B)
+  assert.equal((await one(`select accent from public.profiles where id='${A}'`)).accent, '#ff6b9a', 'the partner can see your accent')
+  await exec(`select public.set_accent('#38b6ff')`)
+  assert.equal((await one(`select accent from public.profiles where id='${A}'`)).accent, '#ff6b9a', 'set_accent only changes your own')
+  await asUser(A)
+  await exec(`select public.set_accent(null)`)
+  assert.equal((await one(`select accent from public.profiles where id='${A}'`)).accent, null)
+  await asUser(C)
+  await fails(`select public.set_accent('#000000')`, /not a member/)
   await owner()
   await db.close()
   console.log('core backend checks passed')

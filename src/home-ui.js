@@ -1,3 +1,4 @@
+import { accentStyle } from "./accent.js";
 import { creatureMood, levelProgress } from "./creature.js";
 import { goalsHomeCard } from "./goals-ui.js";
 import { kudosCard } from "./kudos-ui.js";
@@ -5,6 +6,7 @@ import { addDays } from "./health.js";
 import { nextMilestone, STREAK_MILESTONES, unseenMilestones } from "./milestones.js";
 import { openCompendium, petAvatar, petLabel, petState, questCard, STAGES } from "./pets-ui.js";
 import { rivalryCard } from "./rivalry-ui.js";
+import { CRITERIA, STREAK_NEEDS, streakDays, todayCriteria } from "./streak-tiers.js";
 import { splitAgenda, todayAgenda } from "./task-model.js";
 import { button, element } from "./ui.js";
 import { completionToggle, openTaskActions, openTaskForm, taskLabel } from "./tasks-ui.js";
@@ -104,25 +106,25 @@ export function mountHome(container, store, { goTo, openCheckIn }) {
   function render(data) {
     const { state, user } = { state: data.state, user: store.user };
     const agenda = todayAgenda(data.tasks, data.assignments, user.id, state.local_date, data.completions, data.voids);
-    const required = agenda.filter((item) => item.required);
-    const lastResult = data.dayResults.filter((row) => row.user_id === user.id).at(-1);
-    const mood = creatureMood({ done: required.filter((item) => item.done).length, total: required.length,
-      streak: state.streak, lastOutcome: lastResult?.outcome, hour: new Date().getHours() });
+    const live = todayCriteria(data, user.id, state.local_date);
+    const tiers = streakDays(data, user.id);
+    const mood = creatureMood({ last: tiers.last, pending: tiers.pending, today: live, hour: new Date().getHours() });
     const progress = levelProgress(Number(state.xp));
     const pets = data.pets.ready ? petState(store) : null;
     const shown = featuredPet(pets);
     hero.className = `hero mood-${mood.key}`;
     egg.classList.toggle("same-pet", Boolean(shown?.hatching));
-    const name = shown ? `${shown.label}${shown.stage === 3 ? " 👑" : ` (${STAGES[shown.stage]})`}` : "No egg yet";
+    const name = shown ? `${shown.label} (${STAGES[shown.stage]})` : "No egg yet";
     hero.replaceChildren(
       element("div", { className: "creature-stage" },
         element("button", { type: "button", className: "creature companion", "aria-label": `${name}, feeling ${mood.key}`,
           onClick: () => openCompendium(store, shown && !shown.hatching ? { tab: "mine" } : undefined) },
-        shown ? petAvatar(shown.species, shown.stage, { size: "hero" }) : "🥚"),
+        shown ? petAvatar(shown.species, shown.stage, { size: "hero", peek: false }) : "🥚"),
         element("span", { className: "mood-face", "aria-hidden": "true" }, mood.face)),
       element("div", { className: "hero-info" },
         element("p", { className: "speech" }, mood.message),
-        element("p", { className: "level-line" }, element("strong", {}, `Level ${progress.level}`), ` · ${name}`),
+        element("p", { className: "level-line" }, element("strong", {}, `Level ${progress.level}`),
+          !shown || shown.hatching ? "" : ` · with ${shown.label}`),
         progressBar(progress.fraction, "Progress to next level"),
         element("p", { className: "muted tiny" },
           `${progress.current.toLocaleString()} / ${progress.needed.toLocaleString()} XP · ${progress.toNext.toLocaleString()} to level ${progress.level + 1}`)),
@@ -136,11 +138,18 @@ export function mountHome(container, store, { goTo, openCheckIn }) {
     const togo = next.streak - streak;
     const previous = [...STREAK_MILESTONES].reverse().find((item) => item.streak <= streak)?.streak ?? 0;
     milestone.textContent = `🏁 Next streak milestone: ${next.streak} days (${togo} to go) · +${next.xp} XP, +${next.coins} coins`;
-    const left = required.filter((item) => !item.done).length;
-    const safe = !left;
-    const todayLine = !required.length ? "Nothing required today, so your streak is safe."
-      : safe ? "✓ Today's tasks are done. Your streak is safe!"
-        : `${left} task${left === 1 ? "" : "s"} left today to ${streak ? "keep it going" : "start one"}${state.freezes ? ` · ❄️ ${state.freezes} freeze${state.freezes === 1 ? "" : "s"} as backup` : ""}`;
+    const safe = live.met >= STREAK_NEEDS;
+    const needsCheckIn = tiers.pending && !tiers.pending.checkedIn;
+    const todayLine = needsCheckIn ? `📝 Check in to lock in yesterday (${tiers.pending.hits}/5 so far)`
+      : safe ? `✓ ${live.met}/5 today. Your streak is safe!`
+        : `${live.met}/5 today · ${STREAK_NEEDS - live.met} more to ${streak ? "keep it going" : "start one"}${state.freezes ? ` · ❄️ ${state.freezes} freeze${state.freezes === 1 ? "" : "s"} as backup` : ""}`;
+    const chips = element("span", { className: "criteria-chips" }, ...CRITERIA.map(({ id, icon, label }) => {
+      const status = live.status[id];
+      const run = Number(tiers.mini[id] || 0);
+      const title = `${label}: ${status === "met" ? "met today" : status === "later" ? "counts in tomorrow's check-in" : "not yet"}${run ? ` · ${run}-day run` : ""}`;
+      return element("span", { className: `criterion-chip ${status}`, title, "aria-label": title },
+        element("span", { "aria-hidden": "true" }, icon), run ? element("span", { className: "tiny" }, String(run)) : null);
+    }));
     streakBanner.className = `streak-banner${safe ? " safe" : ""}${streak ? "" : " cold"}`;
     streakBanner.setAttribute("aria-label", `${streak} day streak. ${todayLine} ${milestone.textContent}`);
     streakBanner.replaceChildren(
@@ -149,6 +158,8 @@ export function mountHome(container, store, { goTo, openCheckIn }) {
         element("span", { className: "tiny" }, "day streak")),
       element("span", { className: "streak-info" },
         element("span", { className: `small streak-today${safe ? " good" : ""}` }, todayLine),
+        chips,
+        element("span", { className: "muted tiny" }, "3 of 5 keeps the streak · 4/5 earns ⅔ · 5/5 the full reward"),
         progressBar((streak - previous) / (next.streak - previous), "Progress to next streak milestone"),
         milestone));
     announceMilestones(data);
@@ -156,11 +167,7 @@ export function mountHome(container, store, { goTo, openCheckIn }) {
     egg.hidden = !pets;
     if (pets) {
       entries.querySelector(".entry-count").textContent = `${pets.hatched.length}/${pets.species.length} hatched`;
-      egg.replaceChildren(
-        element("div", { className: "group-head" },
-          element("h3", { className: "hero-egg-title" }, pets.quest ? "🥚 Your egg" : "🥚 Eggs"),
-          button("Compendium ›", () => openCompendium(store), "link-button")),
-        questCard(store));
+      egg.replaceChildren(questCard(store, { bare: Boolean(shown?.hatching) }));
     }
 
     const { day, week } = splitAgenda(agenda);
@@ -199,22 +206,28 @@ export function mountHome(container, store, { goTo, openCheckIn }) {
 
     const partners = data.profiles.filter((profile) => profile.id !== user.id);
     partner.hidden = !partners.length;
-    partner.replaceChildren(element("h3", { className: "group-title" }, "Together"),
-      ...partners.map((profile) => {
-        const theirs = todayAgenda(data.tasks, data.assignments, profile.id, state.local_date, data.completions, data.voids);
-        const theirPet = featuredPet(pets ? petState(store, profile.id) : null);
-        return element("div", { className: "partner-card" },
+    partner.replaceChildren(...partners.map((profile) => {
+      const name = store.nameFor(profile.id);
+      const theirs = todayAgenda(data.tasks, data.assignments, profile.id, state.local_date, data.completions, data.voids);
+      const theirState = pets ? petState(store, profile.id) : null;
+      const theirPet = featuredPet(theirState);
+      const done = theirs.filter((item) => item.done).length;
+      return element("div", { className: "card partner-card together", style: accentStyle(profile.accent) },
+        element("div", { className: "group-head" },
+          element("h3", { className: "group-title" }, `💞 You & ${name}`),
+          pets ? button(`${name}'s pets ›`, () => openCompendium(store, { tab: "partner" }), "link-button") : null),
+        element("div", { className: "partner-row" },
           theirPet
-            ? petAvatar(theirPet.species, theirPet.stage, { size: "sm" })
+            ? petAvatar(theirPet.species, theirPet.stage, { size: "sm", peek: false })
             : element("span", { className: "partner-creature", "aria-hidden": "true" }, "🥚"),
           element("div", { className: "grow" },
-            element("strong", {}, store.nameFor(profile.id)),
-            element("p", { className: "muted small" },
-              `Lv ${levelProgress(Number(profile.xp)).level}${theirPet ? ` ${theirPet.label}` : ""} · 🔥 ${profile.streak} · ⭐ ${Number(profile.xp).toLocaleString()} XP`),
-            theirs.length ? progressBar(theirs.filter((item) => item.done).length / theirs.length, "Partner progress today") : null),
-          element("span", { className: "muted small" }, theirs.length
-            ? `${theirs.filter((item) => item.done).length}/${theirs.length}` : "free day"));
-      }));
+            element("strong", {}, name),
+            element("p", { className: "muted small partner-stats" },
+              `Level ${levelProgress(Number(profile.xp)).level} · 🔥 ${profile.streak} · ⭐ ${Number(profile.xp).toLocaleString()} XP`),
+            theirs.length ? progressBar(done / theirs.length, `${name}'s progress today`) : null),
+          element("span", { className: "muted small" }, theirs.length ? `${done}/${theirs.length} today` : "free day")),
+        theirState ? questCard(store, { userId: profile.id, compact: true, bare: Boolean(theirPet?.hatching) }) : null);
+    }));
   }
 
   const unsubscribe = store.subscribe(render);

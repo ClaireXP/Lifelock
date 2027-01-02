@@ -7,6 +7,8 @@ import { isWaterTask, openWaterSheet, waterLabel, waterToggle } from "./water-ui
 import { isStepsTask, openStepsSheet, stepsLabel, stepsToggle } from "./steps-ui.js";
 import { kudosOpportunities, openKudosSheet } from "./kudos-ui.js";
 import { VOID_PRICE } from "./shop-ui.js";
+import { addDays } from "./health.js";
+import { checkedIn } from "./streak-tiers.js";
 
 const KIND_LABELS = { daily: "Daily", weekly: "Weekly", x_per_week: "Several times a week", once: "One-time" };
 const SECTIONS_KEY = "lifelock:task-sections";
@@ -464,14 +466,15 @@ export function mountTasks(container, store) {
     const owner = filter === "mine" ? store.user.id : filter;
     const visible = data.tasks.filter((task) => filter === "all"
       || data.assignments.some((entry) => entry.task_id === task.id && entry.user_id === owner));
+    const goalsSection = filter === "mine" ? dailyGoals(data) : null;
     if (!visible.length) {
       const emptyText = !data.tasks.length ? "No tasks yet."
         : filter === "mine" ? "Nothing assigned to you."
           : `Nothing assigned to ${store.nameFor(filter)}.`;
-      list.replaceChildren(element("div", { className: "empty-state" },
+      list.replaceChildren(...[goalsSection, element("div", { className: "empty-state" },
         element("span", { className: "big-emoji" }, "📝"),
         element("p", {}, emptyText),
-        button(data.tasks.length ? "Add a task" : "Add your first task", () => openTaskForm(store), "button secondary")));
+        button(data.tasks.length ? "Add a task" : "Add your first task", () => openTaskForm(store), "button secondary"))].filter(Boolean));
       return;
     }
     const assigneesOf = (task) => data.assignments.filter((entry) => entry.task_id === task.id).map((entry) => entry.user_id);
@@ -507,6 +510,7 @@ export function mountTasks(container, store) {
       return label ? ` · ${label}` : "";
     };
     list.replaceChildren(...[
+      goalsSection,
       sections.overdue.length ? collapsible("overdue", "⚠️ Overdue", `${sections.overdue.length}`, [rows(sections.overdue)], " overdue") : null,
       sections.daily.length ? collapsible("daily", "Daily", `${sections.daily.length}`, [rows(sections.daily)]) : null,
       sections.weekly.length ? collapsible("weekly", "Weekly", `${sections.weekly.length}`, [rows(sections.weekly)]) : null,
@@ -516,6 +520,28 @@ export function mountTasks(container, store) {
         sections.archived.map(({ day, items }) => collapsible(`archived:${day}`, `Finished ${dayTitle(day)}`, `${items.length}`, [archiveRows(day, items)], " subgroup")),
         " archived", false) : null,
     ].filter(Boolean));
+  }
+
+  // Water, steps and the check-in aren't tasks, but they count toward the streak, so they live here too.
+  function dailyGoals(data) {
+    const yesterday = addDays(data.state.local_date, -1);
+    const checked = checkedIn(data, store.user.id, yesterday);
+    const goalRow = (key, toggle, title, meta, onOpen) => element("article", { className: `task${toggle.classList.contains("done") ? " done" : ""}`, "data-goal": key },
+      toggle,
+      element("button", { type: "button", className: "task-body link-body", onClick: onOpen },
+        element("strong", {}, title),
+        element("span", { className: "muted small" }, meta)));
+    const checkInToggle = element("button", { type: "button", className: `water-toggle${checked ? " done" : ""}`,
+      "aria-label": `Daily check-in: ${checked ? "done" : "not done yet"}`, onClick: () => store.openCheckIn?.() },
+    element("span", { "aria-hidden": "true" }, checked ? "✓" : "📝"));
+    const rows = [
+      goalRow("water", waterToggle(store, { title: "Water" }), "💧 Water", waterLabel(store), () => openWaterSheet(store)),
+      goalRow("steps", stepsToggle(store, { title: "Steps" }), "👟 Steps", stepsLabel(store), () => openStepsSheet(store)),
+      goalRow("checkin", checkInToggle, "📝 Daily check-in", checked ? "Yesterday is logged" : "Log yesterday's sleep & screen time",
+        () => store.openCheckIn?.()),
+    ];
+    const done = rows.filter((row) => row.classList.contains("done")).length;
+    return collapsible("goals", "🎯 Daily goals", `${done} of ${rows.length} done`, [element("div", { className: "list-card" }, ...rows)]);
   }
 
   // Collapsible section; open/closed is remembered on this device.

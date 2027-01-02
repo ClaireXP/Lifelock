@@ -152,7 +152,6 @@ dialog.sheet::backdrop { background: rgba(0, 0, 0, .55); }
 .hero-egg-title { font-size: .95rem; }
 .hero-egg .quest-card { background: rgba(255, 255, 255, .05); padding: 12px 14px; }
 .hero-egg .quest-card.empty { background: transparent; }
-.hero-egg.same-pet .quest-card > :first-child { display: none; }
 .speech { position: relative; background: rgba(255, 255, 255, .08); border-radius: 14px; padding: 9px 12px; font-size: .9rem; line-height: 1.35; }
 .level-line { font-size: .95rem; }
 .mood-ecstatic .creature { animation: bounce .8s ease-in-out infinite; }
@@ -160,7 +159,9 @@ dialog.sheet::backdrop { background: rgba(0, 0, 0, .55); }
 .mood-happy .creature { animation: bounce 1.6s ease-in-out infinite; }
 .mood-worried .creature { animation: shake 2.4s ease-in-out infinite; }
 .mood-sad .creature { animation: droop 4s ease-in-out infinite; filter: saturate(.6); }
-.mood-sleepy .creature, .mood-chill .creature { animation: breathe 4s ease-in-out infinite; }
+.mood-sleepy .creature, .mood-chill .creature, .mood-content .creature, .mood-relieved .creature { animation: breathe 4s ease-in-out infinite; }
+.mood-curious .creature, .mood-watching .creature { animation: peek 3s ease-in-out infinite; }
+@keyframes peek { 0%, 100% { transform: translateX(0); } 30% { transform: translateX(-4px) rotate(-4deg); } 60% { transform: translateX(4px) rotate(4deg); } }
 @keyframes float { 50% { transform: translateY(-6px); } }
 @keyframes bounce { 0%, 100% { transform: translateY(0) scale(1); } 30% { transform: translateY(-14px) scale(1.05, .95); } 50% { transform: translateY(0) scale(1.08, .92); } }
 @keyframes shake { 0%, 60%, 100% { transform: rotate(0); } 70% { transform: rotate(-8deg); } 80% { transform: rotate(8deg); } 90% { transform: rotate(-4deg); } }
@@ -191,6 +192,17 @@ dialog.sheet::backdrop { background: rgba(0, 0, 0, .55); }
 .chevron { color: var(--muted); font-size: 1.5rem; }
 .partner-card { display: flex; align-items: center; gap: 14px; padding: 14px 16px; background: var(--surface); border: 1px solid var(--line); border-radius: 18px; }
 .partner-card .progress { margin-top: 8px; height: 6px; }
+.partner-card.together { display: grid; gap: 10px; border-color: rgba(var(--accent-rgb), .35);
+  background: radial-gradient(circle at 12% 20%, rgba(var(--accent-rgb), .3), transparent 55%), linear-gradient(145deg, #1d2230, #151922); }
+.partner-card.together .group-head { margin: 0; }
+.partner-row { display: flex; align-items: center; gap: 14px; }
+.partner-row p { margin: 2px 0 0; }
+.partner-card.together .quest-card { background: rgba(255, 255, 255, .04); padding: 10px 12px; }
+.criteria-chips { display: flex; gap: 6px; flex-wrap: wrap; }
+.criterion-chip { display: inline-flex; align-items: center; gap: 3px; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--line); font-size: .85rem; opacity: .55; }
+.criterion-chip.met { opacity: 1; border-color: rgba(var(--accent-rgb), .7); background: rgba(var(--accent-rgb), .18); }
+.criterion-chip.later { border-style: dashed; }
+.quest-sub { display: block; }
 .partner-creature { font-size: 2.2rem; }
 
 /* Tasks */
@@ -483,7 +495,9 @@ dialog.sheet.page { max-height: 94vh; height: 94vh; }
 .progress.thin { height: 5px; }
 
 /* Rivalry */
-.rivalry-card { display: grid; gap: 10px; }
+.rivalry-card { display: grid; gap: 10px; --partner: #ff8fb1; --partner-rgb: 255, 143, 177;
+  background: linear-gradient(100deg, rgba(var(--accent-rgb), .22), transparent 45%, transparent 55%, rgba(var(--partner-rgb), .22)), var(--surface);
+  border-color: rgba(var(--accent-rgb), .3); }
 .scoreboard { display: flex; justify-content: center; align-items: center; gap: 18px; }
 .score { display: grid; justify-items: center; font-size: 2rem; font-weight: 800; color: var(--muted); }
 .score small { font-size: .75rem; font-weight: 600; }
@@ -500,7 +514,7 @@ dialog.sheet.page { max-height: 94vh; height: 94vh; }
 .versus-bars { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 6px; }
 .versus-bar { height: 8px; border-radius: 999px; min-width: 3px; }
 .versus-bar.you { justify-self: end; background: var(--accent); }
-.versus-bar.them { justify-self: start; background: #ff8fb1; }
+.versus-bar.them { justify-self: start; background: var(--partner, #ff8fb1); }
 .versus-label { font-size: .72rem; color: var(--muted); white-space: nowrap; }
 .pets-total { border-top: 1px solid var(--line); padding-top: 10px; }.quest-card > .grow { display: grid; gap: 2px; min-width: 0; }
 

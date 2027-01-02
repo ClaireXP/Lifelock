@@ -49,14 +49,14 @@ async function logWater(store, cups, mode) {
   const bonuses = describeBonuses(result.bonuses);
   const daily = (result.bonuses || []).find((bonus) => bonus.period === "day");
   if (result.completed && !(before && before.cups >= before.goal)) {
-    store.notify(`💧 Goal reached: ${cupsLabel(result.cups)}!${daily?.xp > 0 ? ` +${daily.xp} XP.` : ""}${result.task_active ? " Water task checked off." : ""}${bonuses ? ` ${bonuses}` : ""}`);
+    store.notify(`💧 Goal reached: ${cupsLabel(result.cups)}!${daily?.xp > 0 ? ` +${daily.xp} XP.` : ""}${bonuses ? ` ${bonuses}` : ""}`);
   } else {
     store.notify(`💧 ${cupsLabel(result.cups)} of ${formatCups(result.goal_cups)} today.${bonuses ? ` ${bonuses}` : ""}`);
   }
   return result;
 }
 
-// Compact progress button that replaces the checkbox on the water task.
+// Compact progress button for the water daily goal.
 export function waterToggle(store, task) {
   const status = waterStatus(store) || { cups: 0, goal: 8 };
   const done = status.cups >= status.goal;
@@ -122,7 +122,7 @@ export function openWaterSheet(store) {
             element("strong", {}, formatCups(cups)),
             element("span", { className: "muted small" }, `of ${cupsLabel(goal)}`))),
         element("p", { className: "muted small" }, done
-          ? "🎉 Goal reached! Your water task is checked off."
+          ? "🎉 Goal reached! It counts toward today's streak."
           : `${cupsLabel(Math.max(0, Math.round((goal - cups) * 100) / 100))} to go · ${toLiters(cups)} L so far`),
         element("div", { className: "glasses", "aria-hidden": "true" }, ...Array.from({ length: glasses }, (_, index) => {
           const fill = Math.max(0, Math.min(1, cups - index));

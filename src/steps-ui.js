@@ -27,14 +27,14 @@ async function logSteps(store, steps, mode) {
   const bonuses = describeBonuses(result.bonuses);
   const daily = (result.bonuses || []).find((bonus) => bonus.period === "day");
   if (result.completed && !(before && before.steps >= before.goal)) {
-    store.notify(`👟 Step goal reached: ${stepsText(result.steps)}!${daily?.xp > 0 ? ` +${daily.xp} XP.` : ""}${result.task_active ? " Steps task checked off." : ""}${bonuses ? ` ${bonuses}` : ""}`);
+    store.notify(`👟 Step goal reached: ${stepsText(result.steps)}!${daily?.xp > 0 ? ` +${daily.xp} XP.` : ""}${bonuses ? ` ${bonuses}` : ""}`);
   } else {
     store.notify(`👟 ${stepsText(result.steps)} of ${stepsText(result.goal)} steps today.${bonuses ? ` ${bonuses}` : ""}`);
   }
   return result;
 }
 
-// Compact progress button that replaces the checkbox on the steps task.
+// Compact progress button for the steps daily goal.
 export function stepsToggle(store, task) {
   const status = stepsStatus(store) || { steps: 0, goal: 1 };
   const done = status.steps >= status.goal;
@@ -92,7 +92,7 @@ export function openStepsSheet(store) {
             element("strong", {}, stepsText(steps)),
             element("span", { className: "muted small" }, `of ${stepsText(goal)}`))),
         element("p", { className: "muted small" }, done
-          ? "🎉 Goal reached! Your steps task is checked off."
+          ? "🎉 Goal reached! It counts toward today's streak."
           : `${stepsText(goal - steps)} to go today`)),
       element("div", { className: "quick-add" }, ...QUICK_ADD.map((amount) =>
         button(`+${stepsText(amount)}`, () => act(amount, "add"), "water-add"))),

@@ -1,4 +1,5 @@
 import { formatCups } from "./water.js";
+import { levelForXp } from "./creature.js";
 import { confirmSheet, createSheet } from "./sheet.js";
 import { button, element } from "./ui.js";
 
@@ -53,6 +54,11 @@ export function describeCriterion(criterion, speciesList = [], { quest = false }
   const month = quest ? "quest month" : "month";
   switch (type) {
     case "level": return `Reach level ${n}`;
+    case "pet_level": return `Have a pet at level ${n}`;
+    case "species_level": {
+      const species = speciesList.find((item) => item.id === criterion.id);
+      return `Get your ${species?.name || criterion.id} to level ${n}`;
+    }
     case "pets": return `Hatch ${plural(n, "pet")}`;
     case "species": {
       const species = speciesList.find((item) => item.id === criterion.id);
@@ -92,18 +98,23 @@ function bar(fraction, label, className = "") {
   element("span", { style: `width:${Math.max(0, Math.min(1, fraction)) * 100}%` }));
 }
 
-export function petAvatar(species, stage, { size = "md", locked = false } = {}) {
+export function petAvatar(species, stage, { size = "md", locked = false, peek = true } = {}) {
   const egg = stage === 0;
   return element("span", { className: `pet-avatar size-${size} stage-${stage}${locked ? " locked" : ""}`,
     role: "img", "aria-label": `${species.name}${egg ? " egg" : `, ${STAGES[stage]}`}` },
   element("span", { className: "pet-emoji", "aria-hidden": "true" }, egg ? "🥚" : species.emoji),
-  egg ? element("span", { className: "pet-peek", "aria-hidden": "true" }, species.emoji) : null,
+  egg && peek ? element("span", { className: "pet-peek", "aria-hidden": "true" }, species.emoji) : null,
   stage === 3 ? element("span", { className: "pet-crown", "aria-hidden": "true" }, "👑") : null);
 }
 
-// "Mochi the Cat" when it has a name, otherwise just "Cat".
+// The pet's name: its nickname, or the species when it has none. The species goes in petSubtitle.
 export function petLabel(species, row) {
-  return row?.nickname ? `${row.nickname} the ${species.name}` : species.name;
+  return row?.nickname || species.name;
+}
+
+// "Cat · Baby · Lv 2" (species only when the pet has its own name).
+export function petSubtitle(species, row, { stage = row?.stage ?? 0, xp = null } = {}) {
+  return [row?.nickname ? species.name : "", STAGES[stage], xp != null ? `Lv ${levelForXp(xp)}` : ""].filter(Boolean).join(" · ");
 }
 
 // Helpers over store.data.pets.
@@ -115,8 +126,10 @@ export function petState(store, userId = store.user.id) {
   const pet = (id) => mine.find((row) => row.species_id === id);
   const favoriteRow = mine.find((row) => row.favorite);
   const switchRow = switches.find((row) => row.user_id === userId);
+  // Pet XP arrives with migration 000019; before that it's null and levels are hidden.
+  const petXp = (id) => (member.pet_xp ? Number(member.pet_xp[id] || 0) : null);
   return {
-    species, mine, member, speciesById, pet,
+    species, mine, member, speciesById, pet, petXp,
     quest: member.quest ? { ...member.quest, species: speciesById(member.quest.species_id) } : null,
     // A switch chosen today that starts on effective_on (tomorrow).
     pendingSwitch: switchRow && speciesById(switchRow.species_id)
@@ -239,6 +252,9 @@ export function openSpecies(store, speciesId, { userId = store.user.id } = {}) {
         petAvatar(species, stage, { size: "xl", locked: !unlock?.met && stage === 0 }),
         element("div", {},
           element("span", { className: "rarity-chip", style: `--rarity:${rarity.color}` }, rarity.label),
+          row?.nickname ? element("p", { className: "small species-sub" }, species.name) : null,
+          row && state.petXp(speciesId) != null ? element("p", { className: "small pet-level" },
+            `⭐ Pet level ${levelForXp(state.petXp(speciesId))} · ${state.petXp(speciesId).toLocaleString()} XP earned while raising it`) : null,
           tagChips(species),
           element("p", { className: "muted small" }, species.blurb),
           element("p", { className: "small" }, stage > 0 ? `${STAGE_ICONS[stage]} ${mineView ? "You" : store.nameFor(userId)} raised it to ${STAGES[stage]}${row?.favorite ? " · ★ favorite" : ""}${row?.pinned_at ? " · 📌 pinned" : ""}`
@@ -293,7 +309,7 @@ function speciesTile(store, species, state, userId) {
     : stage > 0 ? `${STAGE_ICONS[stage]} ${STAGES[stage]}` : row ? "⏸ Paused egg" : unlocked ? "Available" : "🔒 Locked";
   const timed = speciesTags(species).some((tag) => tag.id === "timed");
   return element("button", { type: "button", className: `species-tile${unlocked || stage ? "" : " locked"}${questing ? " questing" : ""}${timed ? " timed" : ""}`,
-    "data-species": species.id, "aria-label": `${petLabel(species, row)}: ${status}`,
+    "data-species": species.id, "aria-label": `${petLabel(species, row)}${row?.nickname ? ` (${species.name})` : ""}: ${status}`,
     style: `--rarity:${rarityOf(species.rarity).color}`, onClick: () => openSpecies(store, species.id, { userId }) },
   timed ? element("span", { className: "timed-badge", "aria-hidden": "true" }, "⏱ Timed") : null,
   row?.pinned_at ? element("span", { className: "pin-badge", "aria-hidden": "true" }, "📌") : null,
@@ -301,33 +317,37 @@ function speciesTile(store, species, state, userId) {
   element("strong", { className: "small" }, row?.nickname || species.name),
   row?.nickname ? element("span", { className: "muted tiny" }, species.name) : null,
   element("span", { className: "muted tiny" }, status),
+  row && state.petXp(species.id) != null ? element("span", { className: "muted tiny" }, `Lv ${levelForXp(state.petXp(species.id))}`) : null,
   element("span", { className: "tag-icons", "aria-hidden": "true",
     title: speciesTags(species).filter((tag) => tag.id !== "timed").map((tag) => tag.label).join(", ") },
   speciesTags(species).filter((tag) => tag.id !== "timed").map((tag) => tag.icon).join(" ")));
 }
 
-export function questCard(store, { userId = store.user.id, compact = false } = {}) {
+// The egg being raised and its next stage. `bare` leaves out the picture (the Home hero already shows it).
+export function questCard(store, { userId = store.user.id, compact = false, bare = false } = {}) {
   const state = petState(store, userId);
   const mineView = userId === store.user.id;
   if (!state.quest) {
     return element("button", { type: "button", className: "quest-card empty", onClick: () => openCompendium(store) },
-      element("span", { className: "big-emoji", "aria-hidden": "true" }, "🥚"),
+      bare ? null : element("span", { className: "big-emoji", "aria-hidden": "true" }, "🥚"),
       element("span", { className: "grow" },
         element("strong", {}, mineView ? (state.hatched.length ? "Pick your next egg" : "Pick your first egg") : "No egg right now"),
         element("span", { className: "muted small" }, `${state.hatched.length} of ${state.species.length} pets hatched`)),
       element("span", { className: "chevron", "aria-hidden": "true" }, "›"));
   }
   const { species, stage } = state.quest;
-  const label = petLabel(species, state.pet(species.id));
+  const row = state.pet(species.id);
+  const label = petLabel(species, row);
   const next = nextTier(state.quest);
   const fraction = tierFraction(next.tier);
   const pending = next.tier.criteria.filter((criterion) => Number(criterion.value ?? 0) < criterion.n);
-  return element("button", { type: "button", className: "quest-card", "data-quest": species.id,
+  return element("button", { type: "button", className: `quest-card${bare ? " bare" : ""}`, "data-quest": species.id,
     onClick: () => openSpecies(store, species.id, { userId }) },
-  petAvatar(species, stage, { size: compact ? "sm" : "md" }),
+  bare ? null : petAvatar(species, stage, { size: compact ? "sm" : "md" }),
   element("span", { className: "grow quest-text" },
-    element("strong", {}, `${label} ${stage ? `· ${STAGES[stage]}` : "egg"} → ${STAGES[next.stage]}`,
-      timedAhead(species, stage).length ? timedChip() : null),
+    element("strong", {}, label, timedAhead(species, stage).length ? timedChip() : null),
+    element("span", { className: "muted small quest-sub" },
+      `${petSubtitle(species, row, { stage, xp: state.petXp(species.id) })} → ${STAGES[next.stage]}`),
     bar(fraction, `${label} progress to ${STAGES[next.stage]}`),
     compact ? null : element("span", { className: "muted tiny" }, pending.length
       ? pending.slice(0, 2).map((criterion) => `${describeCriterion(criterion, state.species, { quest: true })} (${criterionValue(criterion)})`).join(" · ")
@@ -406,7 +426,7 @@ export function openCompendium(store, { tab = "eggs" } = {}) {
               style: `--rarity:${rarityOf(species.rarity).color}`, onClick: () => openSpecies(store, species.id, { userId }) },
             petAvatar(species, row.stage, { size: "lg" }),
             element("strong", { className: "small" }, petLabel(species, row)),
-            element("span", { className: "muted tiny" }, `${STAGE_ICONS[row.stage]} ${STAGES[row.stage]}`));
+            element("span", { className: "muted tiny" }, petSubtitle(species, row, { xp: state.petXp(species.id) })));
           })))
         : current === "mine" && state.hatched.length
           ? element("p", { className: "muted small" }, `📌 Pin up to ${MAX_PINS} pets from their page to show them off here.`) : null;

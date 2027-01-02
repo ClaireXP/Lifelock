@@ -1,6 +1,7 @@
+import { partnerStyle } from "./accent.js";
 import { dayHit, METRICS, periodBounds } from "./goals.js";
 import { addDays } from "./health.js";
-import { openCompendium, petState, questCard } from "./pets-ui.js";
+import { petState } from "./pets-ui.js";
 import { button, element } from "./ui.js";
 
 const PERIOD_KEY = "lifelock:rivalry-period";
@@ -102,7 +103,7 @@ export function rivalryCard(store) {
       element("div", { className: "group-head" },
         element("h3", { className: "group-title" }, "⚔️ Rivalry"),
         segmented),
-      element("div", { className: "card rivalry-card" },
+      element("div", { className: "card rivalry-card", style: partnerStyle(partner.accent) },
         element("div", { className: "scoreboard", "aria-label": `This ${period}: you ${yourPoints}, ${name} ${theirPoints}` },
           element("span", { className: `score${yourPoints > theirPoints ? " win" : ""}` }, element("small", {}, "You"), String(yourPoints)),
           element("span", { className: "score-dash", "aria-hidden": "true" }, "–"),
@@ -112,12 +113,8 @@ export function rivalryCard(store) {
         petsReady ? element("div", { className: "versus-row pets-total" },
           element("span", { className: "versus-value" }, `${yourPets.hatched.length} · 🌟${yourPets.legendary.length}`),
           element("span", { className: "versus-label center muted small" }, "🐾 Collection (all time)"),
-          element("span", { className: "versus-value right" }, `${theirPets.hatched.length} · 🌟${theirPets.legendary.length}`)) : null),
-      petsReady ? element("div", { className: "group-head" },
-        element("h3", { className: "group-title small-title" }, `${name}'s egg`,
-          element("span", { className: "muted small partner-xp" }, ` · ⭐ ${Number(partner.xp || 0).toLocaleString()} total XP`)),
-        button(`${name}'s pets ›`, () => openCompendium(store, { tab: "partner" }), "link-button")) : null,
-      petsReady ? questCard(store, { userId: partner.id, compact: true }) : null].filter(Boolean));
+          element("span", { className: "versus-value right" }, `${theirPets.hatched.length} · 🌟${theirPets.legendary.length}`)) : null)]
+      .filter(Boolean));
   }
 
   const unsubscribe = store.subscribe(render);

@@ -1,4 +1,4 @@
-import { ACCENTS, currentAccent, saveAccent } from "./accent.js";
+import { ACCENTS, currentAccent, pushAccent, saveAccent } from "./accent.js";
 import { button, element, errorMessage } from "./ui.js";
 import { registerPushDevice, sendTestNotification, unregisterPushDevice } from "./push.js";
 import { calendarSettingsCard } from "./calendar-settings-ui.js";
@@ -254,18 +254,18 @@ export function mountSettings(container, store, calendarSync) {
   function drawSwatches() {
     const active = currentAccent();
     swatches.replaceChildren(...ACCENTS.map(({ name, color }) => {
-      const swatch = button("", () => { saveAccent(color); custom.value = color; drawSwatches(); }, "swatch");
+      const swatch = button("", () => { saveAccent(color); pushAccent(store, color); custom.value = color; drawSwatches(); }, "swatch");
       swatch.style.background = color;
       swatch.setAttribute("aria-label", `${name} accent`);
       swatch.setAttribute("aria-pressed", String(active === color));
       return swatch;
     }), element("label", { className: "swatch custom-swatch", title: "Custom color" }, custom, "+"));
   }
-  custom.addEventListener("input", () => { saveAccent(custom.value); drawSwatches(); });
+  custom.addEventListener("input", () => { saveAccent(custom.value); pushAccent(store, currentAccent()); drawSwatches(); });
   drawSwatches();
   const appearance = element("div", { className: "card" },
     element("h3", {}, "Accent color"),
-    element("p", { className: "muted small" }, "Saved on this device."), swatches);
+    element("p", { className: "muted small" }, "Your partner sees it on your cards too."), swatches);
   const calendars = calendarSettingsCard(store, calendarSync);
   const goals = goalSettingsCard(store);
   const water = waterSettingsCard(store);

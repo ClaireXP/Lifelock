@@ -1,5 +1,5 @@
 import { createClient } from "@supabase/supabase-js";
-import { applyAccent } from "./accent.js";
+import { applyAccent, syncAccentOnce } from "./accent.js";
 import { mountCalendar } from "./calendar-ui.js";
 import { createCalendarSync } from "./calendar-sync.js";
 import { mountHealth } from "./health-ui.js";
@@ -119,6 +119,7 @@ if (!supabaseUrl || !supabaseKey) {
       }
     }
     store.openSettings = openSettings;
+    store.openCheckIn = checkInSheet.open;
     const avatar = element("button", { type: "button", className: "avatar", "aria-label": "Settings",
       onClick: settingsSheet.open }, initials || "⚙");
     root.replaceChildren(
@@ -140,6 +141,7 @@ if (!supabaseUrl || !supabaseKey) {
       mountCalendar(panels.calendar, store, calendarSync, { openSettings }),
       mountSettings(settingsSheet.body, store, calendarSync),
       store.subscribe(() => { avatar.textContent = initialsOf(store.myName() || name) || "⚙"; }),
+      store.subscribe(syncAccentOnce(store)),
       store.dispose,
       calendarSync.dispose,
       () => { settingsSheet.dialog.remove(); checkInSheet.dialog.remove(); statsSheet.dialog.remove(); },

@@ -19,8 +19,8 @@ const VIEWS = [["day", "Day"], ["week", "Week"], ["month", "Month"], ["list", "L
 const FILTERS = [["all", "All"], ["events", "Events"], ["tasks", "Tasks"]];
 const HOUR_PX = 48;
 const BIRTHDAY_COLOR = "#ff6b9a";
-const OUTCOME_COLORS = { rewarded: "var(--good)", missed: "var(--bad)", frozen: "#7cc7ff", preserved: "var(--muted)" };
-const OUTCOME_LABELS = { rewarded: "Streak day ✓", missed: "Missed day", frozen: "Saved by a freeze ❄️", preserved: "Rest day" };
+const OUTCOME_COLORS = { rewarded: "var(--good)", missed: "var(--bad)", frozen: "#7cc7ff", preserved: "var(--muted)", pending: "var(--gold)" };
+const OUTCOME_LABELS = { rewarded: "Streak day ✓", missed: "Missed day", frozen: "Saved by a freeze ❄️", preserved: "Rest day", pending: "Waiting for check-in 📝" };
 
 const fmt = (day, options) => dateAt(day).toLocaleDateString(undefined, options);
 const clock = (date) => date.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
