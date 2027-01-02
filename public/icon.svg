@@ -41,11 +41,11 @@
   <!-- dark inside of the egg behind the turtle -->
   <path d="M132 300 C 160 270 352 270 380 300 L 380 330 L 132 330 Z" fill="url(#inside)"/>
 
-  <!-- shell on its back, centered behind the body -->
-  <path d="M108 318 C 108 244 170 210 236 210 C 302 210 364 244 364 318 Z" fill="url(#carapace)" stroke="#6e3a25" stroke-width="6" stroke-linejoin="round"/>
+  <g transform="translate(20 0)">
+  <path d="M160 318 C 146 250 176 204 236 204 C 296 204 326 250 312 318 Z" fill="url(#carapace)" stroke="#6e3a25" stroke-width="6" stroke-linejoin="round"/>
   <g fill="none" stroke="#a85f3f" stroke-width="5" stroke-linecap="round">
-    <path d="M122 276 Q 236 242 350 276"/>
-    <path d="M150 236 L 160 266 M322 236 L 312 266"/>
+    <path d="M166 272 Q 236 246 306 272"/>
+    <path d="M184 234 L 190 260 M288 234 L 282 260"/>
     
   </g>
 
@@ -88,7 +88,7 @@
   <ellipse cx="178" cy="196" rx="12" ry="7" fill="#ff8fb1" opacity="0.5"/>
   <ellipse cx="296" cy="196" rx="12" ry="7" fill="#ff8fb1" opacity="0.5"/>
 
-  <!-- lower half of the egg, cracked edge to edge -->
+  </g>
   <path d="M128 306 L 152 278 L 176 312 L 202 280 L 228 314 L 256 282 L 284 314 L 310 280 L 336 312 L 360 278 L 384 306
            C 386 398 330 436 256 436 C 182 436 126 398 128 306 Z" fill="url(#egg)"/>
   <path d="M128 306 L 152 278 L 176 312 L 202 280 L 228 314 L 256 282 L 284 314 L 310 280 L 336 312 L 360 278 L 384 306" fill="none" stroke="#e0a548" stroke-width="5" stroke-linejoin="round" stroke-linecap="round"/>
@@ -96,7 +96,7 @@
   <circle cx="338" cy="360" r="6" fill="#f2a65a" opacity="0.15"/>
   <ellipse cx="160" cy="352" rx="10" ry="26" transform="rotate(-20 160 352)" fill="#fff" opacity="0.4"/>
 
-  <!-- flippers coming out where the shell curves, hanging over the rim -->
+  <g transform="translate(20 0)">
   <g fill="url(#skin)" stroke="#2f6357" stroke-width="3" stroke-linejoin="round">
     <path d="M186 240 C 156 240 134 266 134 302 C 134 338 144 364 162 362 C 180 360 188 326 190 298 C 192 276 200 250 186 240 Z"/>
     <path d="M286 240 C 316 240 338 266 338 302 C 338 338 328 364 310 362 C 292 360 284 326 282 298 C 280 276 272 250 286 240 Z"/>
@@ -106,7 +106,7 @@
     <circle cx="318" cy="290" r="5"/><circle cx="322" cy="318" r="6"/><circle cx="310" cy="340" r="4"/><circle cx="300" cy="304" r="4"/>
   </g>
 
-  <!-- top half of the egg lying beside it -->
+  </g>
   <g transform="translate(398 414) rotate(-172) scale(0.95)">
     <path d="M-62 18 C -52 -58 52 -58 62 18 L 45 4 L 28 22 L 10 2 L -8 22 L -26 2 L -44 22 Z" fill="url(#egg)"/>
     <path d="M-62 18 L -44 22 L -26 2 L -8 22 L 10 2 L 28 22 L 45 4 L 62 18" fill="none" stroke="#e0a548" stroke-width="5" stroke-linejoin="round" stroke-linecap="round"/>
