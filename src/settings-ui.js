@@ -5,6 +5,7 @@ import { calendarSettingsCard } from "./calendar-settings-ui.js";
 import { goalSettingsCard } from "./goals-ui.js";
 import { waterSettingsCard } from "./water-ui.js";
 import { namesCard } from "./names-ui.js";
+import { petLabel, petState, profilePet } from "./pets-ui.js";
 import { clockValueToLead, leadToClockValue } from "./task-model.js";
 import { isBirthday } from "./planner.js";
 
@@ -266,11 +267,40 @@ export function mountSettings(container, store, calendarSync) {
   const appearance = element("div", { className: "card" },
     element("h3", {}, "Accent color"),
     element("p", { className: "muted small" }, "Your partner sees it on your cards too."), swatches);
+  // Profile picture: pick any hatched pet (this is the same as the favorite companion).
+  const pfpChoices = element("div", { className: "pfp-choices" });
+  const pfpNote = element("p", { className: "muted small" });
+  const picture = element("div", { className: "card", id: "picture-settings" },
+    element("h3", {}, "Profile picture"), pfpNote, pfpChoices);
+  function drawPicture(data) {
+    if (!data.pets?.ready) { pfpNote.textContent = "Loading your pets…"; pfpChoices.replaceChildren(); return; }
+    const pets = petState(store);
+    const current = profilePet(pets);
+    pfpNote.textContent = pets.hatched.length
+      ? `You're ${current.label}. Your partner sees it too.`
+      : "You're an egg 🥚 until your first pet hatches. Then you can pick any hatched pet here.";
+    pfpChoices.replaceChildren(...pets.hatched.map((row) => {
+      const species = pets.speciesById(row.species_id);
+      if (!species) return null;
+      const label = petLabel(species, row);
+      const choice = button("", async () => {
+        if (row.favorite) return;
+        choice.disabled = true;
+        await store.mutate("set_favorite_pet", { p_species: species.id }, `${species.emoji} ${label} is your profile picture now.`);
+        choice.disabled = false;
+      }, "pfp-choice");
+      choice.append(element("span", { className: "pfp-emoji", "aria-hidden": "true" }, species.emoji), element("span", { className: "tiny" }, label));
+      choice.setAttribute("aria-label", `Use ${label} as your profile picture`);
+      choice.setAttribute("aria-pressed", String(Boolean(row.favorite)));
+      return choice;
+    }).filter(Boolean));
+  }
+  const stopPicture = store.subscribe(drawPicture);
   const calendars = calendarSettingsCard(store, calendarSync);
   const goals = goalSettingsCard(store);
   const water = waterSettingsCard(store);
   const names = namesCard(store);
-  container.replaceChildren(names.card, appearance, goals.card, water, calendars.card, reminders, profile, account);
+  container.replaceChildren(names.card, picture, appearance, goals.card, water, calendars.card, reminders, profile, account);
   const detectedZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
   if (detectedZone) {
     supabase.rpc("bootstrap_profile", { p_timezone: detectedZone }).single().then(({ data, error }) => {
@@ -299,5 +329,5 @@ export function mountSettings(container, store, calendarSync) {
     showPreferences();
     notificationStatus.textContent = preferences.enabled ? "Reminders are enabled for your account." : "Reminders are disabled for your account.";
   });
-  return () => { disposed = true; calendars.dispose(); goals.dispose(); water.dispose(); names.dispose(); };
+  return () => { disposed = true; stopPicture(); calendars.dispose(); goals.dispose(); water.dispose(); names.dispose(); };
 }

@@ -31,7 +31,7 @@ export function formatMetric(id, value) {
 }
 
 export function goalSentence(id, target) {
-  if (id === "screen") return `under ${formatDuration(Math.round(target))} a day`;
+  if (id === "screen") return `${formatDuration(Math.round(target))} or less a day`;
   if (id === "sleep") return `${formatDuration(Math.round(target))}+ a night`;
   if (id === "steps") return `${Math.round(target).toLocaleString()} steps a day`;
   return `${formatMetric("water", target)} a day`;
@@ -108,8 +108,8 @@ export function progressText(progress) {
   const noBonus = partial ? " · bonus starts next " + period : "";
   if (definition.atMost) {
     if (over) return `${formatMetric(metric, total - target)} over`;
-    if (met) return `✓ under the limit${noBonus}`;
-    if (period === "day") return logged ? "✓ under the limit" : "not logged";
+    if (met) return `✓ within the limit${noBonus}`;
+    if (period === "day") return logged ? "✓ within the limit" : "not logged";
     return `${formatMetric(metric, target - total)} left · ${logged}/${days} days${noBonus}`;
   }
   if (met) return `✓ goal hit${noBonus}`;

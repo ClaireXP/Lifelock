@@ -117,6 +117,14 @@ export function petSubtitle(species, row, { stage = row?.stage ?? 0, xp = null }
   return [row?.nickname ? species.name : "", STAGES[stage], xp != null ? `Lv ${levelForXp(xp)}` : ""].filter(Boolean).join(" · ");
 }
 
+// Profile picture: the favorite hatched pet, or an egg before the first hatch.
+export function profilePet(pets) {
+  const favorite = pets?.favorite;
+  return favorite?.species && favorite.row?.stage >= 1
+    ? { emoji: favorite.species.emoji, label: favorite.row?.nickname ? `${favorite.row.nickname} the ${favorite.species.name}` : `the ${favorite.species.name}` }
+    : { emoji: "🥚", label: "an egg" };
+}
+
 // Helpers over store.data.pets.
 export function petState(store, userId = store.user.id) {
   const { species, owned, members, switches = [] } = store.data.pets;
@@ -214,7 +222,7 @@ export function openSpecies(store, speciesId, { userId = store.user.id } = {}) {
         () => chooseEgg(store, state.quest.species, { after: () => sheet.close() }), "button secondary"));
     }
     if (mineView && stage >= 1 && !row.favorite) {
-      actions.push(button("★ Make favorite companion", async () => {
+      actions.push(button("★ Make favorite & profile picture", async () => {
         busy = true;
         await store.mutate("set_favorite_pet", { p_species: species.id }, `${species.emoji} ${petLabel(species, row)} is your companion now.`);
         busy = false;
@@ -335,11 +343,18 @@ export function questInfo(store, userId = store.user.id) {
     state, quest: state.quest, species, stage, row,
     label: petLabel(species, row),
     subtitle: petSubtitle(species, row, { stage, xp: state.petXp(species.id) }),
+    // "Egg → Baby": evolution only; the pet's level is its own badge (levelChip).
+    stageLine: [row?.nickname ? species.name : "", `${STAGES[stage]} → ${STAGES[next.stage]}`].filter(Boolean).join(" · "),
+    level: state.petXp(species.id) != null ? levelForXp(state.petXp(species.id)) : null,
     nextStage: STAGES[next.stage],
     fraction: tierFraction(next.tier),
     timed: timedAhead(species, stage).length > 0,
     goals: pending.map((criterion) => `${describeCriterion(criterion, state.species, { quest: true })} (${criterionValue(criterion)})`),
   };
+}
+
+export function levelChip(level) {
+  return level != null ? element("span", { className: "level-chip", title: "Pet level (from XP earned while raising it)" }, `Lv ${level}`) : null;
 }
 
 export { timedChip };
@@ -362,8 +377,8 @@ export function questCard(store, { userId = store.user.id, compact = false, bare
     onClick: () => openSpecies(store, species.id, { userId }) },
   bare ? null : petAvatar(species, stage, { size: compact ? "sm" : "md" }),
   element("span", { className: "grow quest-text" },
-    element("strong", {}, label, info.timed ? timedChip() : null),
-    element("span", { className: "muted small quest-sub" }, `${info.subtitle} → ${info.nextStage}`),
+    element("strong", {}, label, levelChip(info.level), info.timed ? timedChip() : null),
+    element("span", { className: "muted small quest-sub" }, info.stageLine),
     bar(fraction, `${label} progress to ${info.nextStage}`),
     compact ? null : element("span", { className: "muted tiny" }, info.goals.length
       ? info.goals.slice(0, 2).join(" · ") : "Ready! Refreshing…"),

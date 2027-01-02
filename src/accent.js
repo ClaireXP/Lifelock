@@ -26,14 +26,13 @@ function accentParts(color) {
 }
 
 // CSS variables that re-tint one element (and its children) with someone else's accent.
+// Someone who never picked a color sees the default, so show them in it too.
 export function accentStyle(color) {
-  if (!normalizeColor(color)) return "";
   const { value, rgb, on } = accentParts(color);
   return `--accent:${value};--accent-rgb:${rgb};--on-accent:${on};`;
 }
 
 export function partnerStyle(color) {
-  if (!normalizeColor(color)) return "";
   const { value, rgb } = accentParts(color);
   return `--partner:${value};--partner-rgb:${rgb};`;
 }
@@ -71,11 +70,11 @@ export function syncAccentOnce(store) {
   return (data) => {
     if (done) return;
     const mine = data.profiles.find((profile) => profile.id === store.user.id);
-    if (!mine) return;
+    // Without the accent column (migration not run yet) keep checking on later loads.
+    if (!mine || !("accent" in mine)) return;
     done = true;
-    if (!("accent" in mine)) return;
     const saved = normalizeColor(mine.accent);
     if (saved && saved !== currentAccent()) saveAccent(saved);
-    else if (!saved && localStorage.getItem(KEY)) pushAccent(store);
+    else if (!saved) pushAccent(store);
   };
 }

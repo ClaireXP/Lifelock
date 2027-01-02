@@ -965,6 +965,16 @@ async function main () {
   await asUser(C)
   await fails(`select public.set_accent('#000000')`, /not a member/)
   await owner()
+
+  const sleepTodaySql = fs.readFileSync(migration.replace('000000_lifelock_core', '000021_lifelock_sleep_counts_today'), 'utf8')
+  await exec(sleepTodaySql)
+  await exec(sleepTodaySql)
+  const crit = async day => (await one(`select lifelock_private.day_criteria('${A}', ${day}, true) as c`)).c
+  assert.deepEqual(await crit(`${T}-2`), { water: false, steps: false, sleep: true, screen: true, tasks: true },
+    "a day counts the sleep and screen time logged in that morning's check-in (the previous day's log)")
+  assert.deepEqual([(await crit(`${T}-1`)).sleep, (await crit(`${T}-1`)).screen], [false, false])
+  await exec(`update public.health_logs set sleep_minutes=480 where user_id='${A}' and local_date=${T}-1`)
+  assert.deepEqual([(await crit(T)).sleep, (await crit(T)).screen], [true, false], "this morning's sleep counts for today")
   await db.close()
   console.log('core backend checks passed')
 }

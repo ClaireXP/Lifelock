@@ -25,6 +25,8 @@ test("creature mood follows the streak tier, the pending check-in and today's pr
   assert.equal(mood({ last: day("missed", 2) }), "sad");
   assert.equal(mood({ last: day("frozen", 1) }), "relieved");
   assert.equal(mood({ last: null }), "curious");
+  assert.doesNotMatch(creatureMood({ last: null, pending: null, today: { met: 0 }, hour: 10 }).message, /streak|so far/,
+    "the streak banner shows today's count, so the pet doesn't repeat it");
   assert.equal(mood({ pending: { hits: 2, checkedIn: false } }), "sleepy");
   assert.equal(mood({ pending: { hits: 2, checkedIn: true } }), "happy");
   assert.equal(mood({ today: { met: 0 }, hour: 21 }), "worried");
@@ -41,7 +43,7 @@ test("tier rewards pay a third per goal past two, including milestone bonuses", 
   assert.equal(tierReward(7, 3), 22);
 });
 
-test("today's criteria: water/steps/tasks count now, sleep and screen wait for the check-in", () => {
+test("today's criteria: water/steps/tasks count now, sleep and screen come from this morning's check-in", () => {
   const data = {
     tasks: [], assignments: [], completions: [], voids: [],
     goals: { targets: [{ user_id: "a", metric: "steps", daily_target: 5000 }, { user_id: "a", metric: "water", daily_target: 8 }],
@@ -52,6 +54,12 @@ test("today's criteria: water/steps/tasks count now, sleep and screen wait for t
   assert.deepEqual(result.status, { water: "open", steps: "met", screen: "later", sleep: "later", tasks: "met" });
   assert.equal(result.met, 2);
   assert.equal(countHits(dayCriteria(data, "a", "2025-03-03", false)), 1);
+  data.goals.targets.push({ user_id: "a", metric: "sleep", daily_target: 420 }, { user_id: "a", metric: "screen", daily_target: 120 });
+  data.goals.logs.push({ user_id: "a", local_date: "2025-03-02", sleep_minutes: 450, screen_minutes: 200 });
+  const checkedIn = todayCriteria(data, "a", "2025-03-03");
+  assert.equal(checkedIn.status.sleep, "met", "last night's sleep (logged this morning) counts for today");
+  assert.equal(checkedIn.status.screen, "missed");
+  assert.equal(checkedIn.met, 3);
 });
 
 test("stat series bucket rows by day for one member", () => {

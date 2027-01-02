@@ -4,6 +4,7 @@ import { mountCalendar } from "./calendar-ui.js";
 import { createCalendarSync } from "./calendar-sync.js";
 import { mountHealth } from "./health-ui.js";
 import { mountHome } from "./home-ui.js";
+import { petState, profilePet } from "./pets-ui.js";
 import { mountTasks } from "./tasks-ui.js";
 import { mountSettings } from "./settings-ui.js";
 import { createSheet } from "./sheet.js";
@@ -140,7 +141,13 @@ if (!supabaseUrl || !supabaseKey) {
       mountHealth(checkInSheet.body, store, home.setCheckIn),
       mountCalendar(panels.calendar, store, calendarSync, { openSettings }),
       mountSettings(settingsSheet.body, store, calendarSync),
-      store.subscribe(() => { avatar.textContent = initialsOf(store.myName() || name) || "⚙"; }),
+      store.subscribe((data) => {
+        // Profile picture: the favorite pet (an egg before the first hatch); initials until pets load.
+        const pfp = data.pets?.ready ? profilePet(petState(store)) : null;
+        avatar.textContent = pfp ? pfp.emoji : initialsOf(store.myName() || name) || "⚙";
+        avatar.classList.toggle("pet-pfp", Boolean(pfp));
+        avatar.title = pfp ? `Your picture: ${pfp.label}` : "";
+      }),
       store.subscribe(syncAccentOnce(store)),
       store.dispose,
       calendarSync.dispose,

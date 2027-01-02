@@ -122,7 +122,8 @@ async function uncheckFor(store, task, owner) {
 }
 
 // "Who did it?" for one member's copy of a task. The completion counts for that member;
-// each person who did it earns 5 XP. On a together task, "both" checks off both copies.
+// each person who did it earns 5 XP. On a together task, "both" checks off both copies, and
+// "did it for both of us" checks off both copies crediting one person (5 XP per copy).
 export function openWhoDidIt(store, task, owner) {
   const { data, user } = store;
   const partner = data.profiles.find((profile) => profile.id !== user.id);
@@ -150,6 +151,20 @@ export function openWhoDidIt(store, task, owner) {
     if (ok) sheet.close();
     else for (const node of sheet.body.querySelectorAll("button")) node.disabled = false;
   };
+  const shared = Boolean(partner) && assigned.includes(user.id) && assigned.includes(partner.id);
+  const open = shared ? [user.id, partner.id].filter((id) => {
+    const copy = id === user.id ? taskStatus(task, id, data.state.local_date, data.completions, data.voids) : partnerStatus(store, task, id);
+    return !copy.completed && !copy.voided && copy.canComplete;
+  }) : [];
+  const forBoth = async (doer) => {
+    for (const node of sheet.body.querySelectorAll("button")) node.disabled = true;
+    let ok = true;
+    for (const id of open) if (ok) ok = Boolean(await mark(id, [doer], null));
+    if (ok) {
+      store.notify(`“${task.title}” done for both of you. +${5 * open.length} XP for ${doer === user.id ? "you" : store.nameFor(doer)}`);
+      sheet.close();
+    } else for (const node of sheet.body.querySelectorAll("button")) node.disabled = false;
+  };
   sheet.body.append(
     element("p", { className: "muted small" }, owner === user.id
       ? `“${task.title}” counts as done for you. Whoever did it earns 5 XP.`
@@ -157,7 +172,9 @@ export function openWhoDidIt(store, task, owner) {
     element("div", { className: "action-list" },
       button("🙋  I did it", () => choose([user.id]), "action-row"),
       partner ? button(`🙌  ${store.nameFor(partner.id)} did it`, () => choose([partner.id]), "action-row") : null,
-      partner ? button("🤝  We both did it", () => choose([user.id, partner.id]), "action-row") : null));
+      partner ? button("🤝  We both did it", () => choose([user.id, partner.id]), "action-row") : null,
+      open.length > 1 ? button("🙋  I did it for both of us", () => forBoth(user.id), "action-row") : null,
+      open.length > 1 ? button(`🙌  ${store.nameFor(partner.id)} did it for both of us`, () => forBoth(partner.id), "action-row") : null));
   sheet.open();
 }
 

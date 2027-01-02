@@ -30,20 +30,23 @@ function goalsFor(data, userId) {
 
 const rowFor = (rows, userId, day) => (rows || []).find((row) => row.user_id === userId && row.local_date === day) || null;
 
+// Sleep and screen time count toward the day of the morning check-in that logged them,
+// which stores them on the previous day's log (migration 000021).
 export function dayCriteria(data, userId, day, tasksMet) {
   const goals = goalsFor(data, userId);
   const health = rowFor(data.goals?.logs, userId, day);
+  const night = rowFor(data.goals?.logs, userId, addDays(day, -1));
   const water = rowFor(data.water?.logs, userId, day);
   const num = (value) => (value == null ? null : Number(value));
   const waterGoal = num(water?.goal_cups) ?? goals.water;
   const stepGoal = num(health?.step_goal) ?? goals.steps;
-  const sleepGoal = num(health?.sleep_goal) ?? goals.sleep;
-  const screenGoal = num(health?.screen_goal) ?? goals.screen;
+  const sleepGoal = num(night?.sleep_goal) ?? goals.sleep;
+  const screenGoal = num(night?.screen_goal) ?? goals.screen;
   return {
     water: waterGoal != null && Number(water?.cups || 0) >= waterGoal,
     steps: stepGoal != null && Number(health?.steps || 0) >= stepGoal,
-    sleep: sleepGoal != null && health?.sleep_minutes != null && Number(health.sleep_minutes) >= sleepGoal,
-    screen: screenGoal != null && health?.screen_minutes != null && Number(health.screen_minutes) <= screenGoal,
+    sleep: sleepGoal != null && night?.sleep_minutes != null && Number(night.sleep_minutes) >= sleepGoal,
+    screen: screenGoal != null && night?.screen_minutes != null && Number(night.screen_minutes) <= screenGoal,
     tasks: Boolean(tasksMet),
   };
 }
@@ -60,13 +63,15 @@ export function checkedIn(data, userId, day) {
   return Boolean(health?.steps != null && health.steps_confirmed) || Boolean(rowFor(data.water?.logs, userId, day)?.confirmed);
 }
 
-// Today so far. Sleep and screen time are logged in tomorrow's check-in, so they're "later".
+// Today so far. Sleep and screen time come from this morning's check-in: "later" until it's done.
 export function todayCriteria(data, userId, today) {
   const agenda = todayAgenda(data.tasks, data.assignments, userId, today, data.completions, data.voids);
   const required = agenda.filter((item) => item.required);
   const met = dayCriteria(data, userId, today, required.every((item) => item.done));
+  const night = rowFor(data.goals?.logs, userId, addDays(today, -1));
+  const logged = { sleep: night?.sleep_minutes != null, screen: night?.screen_minutes != null };
   const status = Object.fromEntries(CRITERIA.map(({ id }) =>
-    [id, met[id] ? "met" : id === "sleep" || id === "screen" ? "later" : "open"]));
+    [id, met[id] ? "met" : id in logged ? (logged[id] ? "missed" : "later") : "open"]));
   return { status, met: countHits(met), tasksLeft: required.filter((item) => !item.done).length };
 }
 

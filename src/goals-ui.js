@@ -83,7 +83,7 @@ export function goalSettingsCard(store) {
         element("span", { className: "row-emoji", "aria-hidden": "true" }, metric.icon),
         element("span", { className: "grow" }, element("strong", {}, metric.label),
           element("span", { className: "muted small" }, locked
-            ? ` · ${metric.atMost ? "limit " : ""}${goalSentence(metric.id, Number(current.daily_target))} 🔒`
+            ? ` · ${goalSentence(metric.id, Number(current.daily_target))} 🔒`
             : " · not set")),
         toggle),
       form);
@@ -170,7 +170,7 @@ export function goalsHomeCard(store, { openCheckIn, openWater, openSteps }) {
       ...partners.map(partnerRow),
       element("p", { className: "muted tiny goal-reward" }, bonus
         ? `Hit a goal for the whole ${period}: +${bonus.xp} XP & ${bonus.coins} coins each.${rollover}`
-        : `+${DAILY_GOAL_XP} XP for each goal you hit today. Sleep & screen time count yesterday's check-in.`));
+        : `+${DAILY_GOAL_XP} XP for each goal you hit today. Sleep & screen time come from this morning's check-in and count toward today's streak.`));
   }
 
   const unsubscribe = store.subscribe(render);
