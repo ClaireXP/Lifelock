@@ -1051,20 +1051,21 @@ try {
 
   await page.locator('[data-tab="tasks"]').click();
   await tasksPanel.getByRole("button", { name: /Log water for Water: 0 of 10 cups/ }).click();
-  await sheet.getByRole("button", { name: "+1", exact: true }).click();
+  await sheet.getByRole("button", { name: "+1¼", exact: true }).click();
+  await page.waitForFunction(() => document.querySelector(".water-sheet:not(.busy)"));
   await sheet.getByRole("button", { name: "+½", exact: true }).click();
   await page.waitForFunction(() => document.querySelector(".water-sheet:not(.busy)"));
   await sheet.getByLabel("Custom amount in cups").fill("4");
   await sheet.getByRole("button", { name: "Add", exact: true }).click();
   await page.waitForFunction(() => document.querySelector(".water-sheet:not(.busy)"));
-  assert.equal(waterLogs.find((row) => row.local_date === today).cups, 5.5);
+  assert.equal(waterLogs.find((row) => row.local_date === today).cups, 5.75);
   assert.equal(await sheet.getByText("null", { exact: true }).count(), 0);
   await shot("water-sheet");
   await sheet.getByLabel("Custom amount in cups").fill("10");
   await sheet.getByRole("button", { name: "Set total", exact: true }).click();
   await page.getByText("💧 Goal reached: 10 cups! +10 XP.").waitFor();
   assert.deepEqual(waterCalls.slice(1).map(({ p_cups, p_mode }) => [p_cups, p_mode]),
-    [[1, "add"], [0.5, "add"], [4, "add"], [10, "set"]]);
+    [[1.25, "add"], [0.5, "add"], [4, "add"], [10, "set"]]);
   await closeSheet();
   await tasksPanel.getByRole("button", { name: /Log water for Water: 10 of 10 cups/ }).waitFor();
 

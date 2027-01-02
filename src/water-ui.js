@@ -6,7 +6,7 @@ import {
 } from "./water.js";
 
 const SVG = "http://www.w3.org/2000/svg";
-const QUICK_ADD = [0.25, 0.5, 1, 2, 4];
+const QUICK_ADD = [0.5, 1.25, 2.5, 5];
 
 function svg(tag, attributes = {}) {
   const node = document.createElementNS(SVG, tag);
