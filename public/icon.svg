@@ -17,7 +17,7 @@
       <stop offset="0.6" stop-color="#ffe6a8"/>
       <stop offset="1" stop-color="#f5bf62"/>
     </radialGradient>
-    <radialGradient id="skin" cx="40%" cy="30%" r="75%">
+    <radialGradient id="skin" cx="42%" cy="30%" r="75%">
       <stop offset="0" stop-color="#c9f0a6"/>
       <stop offset="1" stop-color="#86c96c"/>
     </radialGradient>
@@ -25,38 +25,43 @@
       <stop offset="0" stop-color="#4fa865"/>
       <stop offset="1" stop-color="#2a6e45"/>
     </linearGradient>
+    <clipPath id="bellyClip"><ellipse cx="256" cy="268" rx="40" ry="34"/></clipPath>
   </defs>
   <rect width="512" height="512" fill="url(#bg)"/>
   <rect x="-40" y="-40" width="592" height="592" rx="150" fill="none" stroke="url(#rim)" stroke-width="110" filter="url(#soft)" opacity="0.85"/>
   <rect x="12" y="12" width="488" height="488" rx="103" fill="none" stroke="url(#rim)" stroke-width="4" opacity="0.35"/>
 
-  <g transform="translate(0 -14)">
-    <ellipse cx="256" cy="438" rx="150" ry="14" fill="#000" opacity="0.35"/>
+  <g transform="translate(0 -10)">
+    <ellipse cx="256" cy="440" rx="150" ry="14" fill="#000" opacity="0.35"/>
 
-    <!-- turtle shell (dome with scutes) -->
-    <path d="M146 312 C 146 214 204 176 250 176 C 304 176 354 220 354 312 Z" fill="url(#carapace)"/>
-    <g fill="#79c782" stroke="#2a6e45" stroke-width="5" stroke-linejoin="round">
-      <path d="M250 200 L 282 218 L 282 254 L 250 272 L 218 254 L 218 218 Z"/>
-      <path d="M196 226 L 212 236 L 212 270 L 190 284 L 168 272 L 172 240 Z"/>
-      <path d="M304 226 L 288 236 L 288 270 L 310 284 L 332 272 L 328 240 Z"/>
-      <path d="M226 280 L 250 292 L 274 280 L 274 312 L 226 312 Z"/>
+    <!-- turtle shell behind, sitting low in the egg -->
+    <ellipse cx="256" cy="300" rx="112" ry="62" fill="url(#carapace)"/>
+    <g fill="#79c782" stroke="#2a6e45" stroke-width="4" stroke-linejoin="round">
+      <path d="M160 272 L 178 260 L 198 268 L 198 290 L 178 298 L 160 290 Z"/>
+      <path d="M352 272 L 334 260 L 314 268 L 314 290 L 334 298 L 352 290 Z"/>
     </g>
-    <path d="M176 206 C 196 188 220 182 240 182" fill="none" stroke="#fff" stroke-width="6" stroke-linecap="round" opacity="0.25"/>
 
-    <!-- neck and head looking at you -->
-    <path d="M316 286 C 322 254 338 236 356 226" fill="none" stroke="#86c96c" stroke-width="48" stroke-linecap="round"/>
-    <g transform="rotate(-8 372 200)">
-      <ellipse cx="372" cy="200" rx="56" ry="44" fill="url(#skin)"/>
-      <circle cx="352" cy="194" r="11" fill="#2a2238"/>
-      <circle cx="392" cy="194" r="11" fill="#2a2238"/>
-      <circle cx="355.5" cy="189.5" r="4" fill="#fff"/>
-      <circle cx="395.5" cy="189.5" r="4" fill="#fff"/>
-      <ellipse cx="336" cy="214" rx="11" ry="6.5" fill="#ff8fb1" opacity="0.6"/>
-      <ellipse cx="408" cy="214" rx="11" ry="6.5" fill="#ff8fb1" opacity="0.6"/>
-      <path d="M360 214 Q 372 226 384 214" fill="none" stroke="#2a2238" stroke-width="4.5" stroke-linecap="round"/>
-      <circle cx="354" cy="172" r="4" fill="#6fb35a" opacity="0.6"/>
-      <circle cx="388" cy="168" r="3" fill="#6fb35a" opacity="0.6"/>
+    <!-- centered neck and head -->
+    <rect x="228" y="180" width="56" height="100" rx="26" fill="#86c96c"/>
+    <ellipse cx="256" cy="178" rx="62" ry="50" fill="url(#skin)"/>
+    <circle cx="234" cy="172" r="11.5" fill="#2a2238"/>
+    <circle cx="278" cy="172" r="11.5" fill="#2a2238"/>
+    <circle cx="237.5" cy="167.5" r="4.2" fill="#fff"/>
+    <circle cx="281.5" cy="167.5" r="4.2" fill="#fff"/>
+    <ellipse cx="214" cy="194" rx="11" ry="6.5" fill="#ff8fb1" opacity="0.6"/>
+    <ellipse cx="298" cy="194" rx="11" ry="6.5" fill="#ff8fb1" opacity="0.6"/>
+    <path d="M244 194 Q 256 206 268 194" fill="none" stroke="#2a2238" stroke-width="4.5" stroke-linecap="round"/>
+    <circle cx="236" cy="146" r="4" fill="#6fb35a" opacity="0.6"/>
+    <circle cx="276" cy="142" r="3" fill="#6fb35a" opacity="0.6"/>
+
+    <!-- belly -->
+    <ellipse cx="256" cy="268" rx="40" ry="34" fill="#f1efb4"/>
+    <g clip-path="url(#bellyClip)" stroke="#c9c47a" stroke-width="4">
+      <line x1="200" y1="254" x2="312" y2="254"/>
+      <line x1="200" y1="270" x2="312" y2="270"/>
+      <line x1="200" y1="286" x2="312" y2="286"/>
     </g>
+    <ellipse cx="256" cy="268" rx="40" ry="34" fill="none" stroke="#c9c47a" stroke-width="4"/>
 
     <!-- lower half of the egg, cracked edge to edge -->
     <path d="M128 304 L 154 282 L 179 310 L 205 280 L 230 310 L 256 280 L 282 310 L 307 280 L 333 310 L 358 282 L 384 304
@@ -68,12 +73,12 @@
 
     <!-- flippers draped over the rim -->
     <g fill="#86c96c" stroke="#6fb35a" stroke-width="3">
-      <path d="M160 286 C 176 270 214 272 222 292 C 226 306 212 318 196 318 C 178 318 150 304 160 286 Z"/>
-      <path d="M352 286 C 336 270 298 272 290 292 C 286 306 300 318 316 318 C 334 318 362 304 352 286 Z"/>
+      <path d="M162 288 C 176 270 210 272 218 292 C 222 306 208 318 192 318 C 176 318 152 304 162 288 Z"/>
+      <path d="M350 288 C 336 270 302 272 294 292 C 290 306 304 318 320 318 C 336 318 360 304 350 288 Z"/>
     </g>
 
-    <!-- top half of the egg leaning against it -->
-    <g transform="translate(152 408) rotate(172) scale(1.02)">
+    <!-- top half of the egg lying beside it -->
+    <g transform="translate(152 412) rotate(172) scale(1.02)">
       <path d="M-62 18 C -52 -58 52 -58 62 18 L 45 4 L 28 22 L 10 2 L -8 22 L -26 2 L -44 22 Z" fill="url(#shell)"/>
       <path d="M-62 18 L -44 22 L -26 2 L -8 22 L 10 2 L 28 22 L 45 4 L 62 18" fill="none" stroke="#e0a548" stroke-width="5" stroke-linejoin="round" stroke-linecap="round"/>
       <circle cx="-18" cy="-26" r="7" fill="#f2a65a" opacity="0.18"/>
