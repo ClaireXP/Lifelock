@@ -45,7 +45,7 @@
   <!-- dark inside of the egg behind the turtle -->
   <path d="M132 300 C 160 270 352 270 380 300 L 380 330 L 132 330 Z" fill="url(#inside)"/>
 
-  <g transform="translate(20 10)">
+  <g transform="translate(20 5)">
   <path d="M146 318 C 124 246 166 200 236 200 C 306 200 348 246 326 318 Z" fill="url(#carapace)" stroke="#6e3a25" stroke-width="6" stroke-linejoin="round"/>
   <g fill="none" stroke="#a85f3f" stroke-width="5" stroke-linecap="round">
     <path d="M150 270 Q 236 242 322 270"/>
