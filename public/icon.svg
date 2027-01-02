@@ -22,8 +22,8 @@
       <stop offset="1" stop-color="#1c1610"/>
     </linearGradient>
     <radialGradient id="skin" cx="40%" cy="30%" r="80%">
-      <stop offset="0" stop-color="#7fb8a8"/>
-      <stop offset="1" stop-color="#3f7a6c"/>
+      <stop offset="0" stop-color="#a8d487"/>
+      <stop offset="1" stop-color="#5e9a45"/>
     </radialGradient>
     <linearGradient id="carapace" x1="0" y1="0" x2="1" y2="1">
       <stop offset="0" stop-color="#c77b56"/>
@@ -32,8 +32,8 @@
     <clipPath id="headClip"><path d="M236 78 C 281 78 318 110 318 150 C 318 166 323 172 323 186 C 323 212 284 232 236 232 C 188 232 149 212 149 186 C 149 172 154 166 154 150 C 154 110 191 78 236 78 Z"/></clipPath>
     <clipPath id="bellyClip"><path d="M182 256 C 190 236 282 236 290 256 L 298 330 L 174 330 Z"/></clipPath>
     <radialGradient id="headSkin" gradientUnits="userSpaceOnUse" cx="210" cy="110" r="150">
-      <stop offset="0" stop-color="#7fb8a8"/>
-      <stop offset="1" stop-color="#3f7a6c"/>
+      <stop offset="0" stop-color="#a8d487"/>
+      <stop offset="1" stop-color="#5e9a45"/>
     </radialGradient>
   </defs>
   <rect width="512" height="512" fill="url(#bg)"/>
@@ -54,7 +54,7 @@
   </g>
 
   <!-- neck and body -->
-  <path d="M170 330 L 160 268 C 160 236 200 222 236 222 C 272 222 312 236 312 268 L 302 330 Z" fill="#4f8d7e" stroke="#2f6357" stroke-width="3" stroke-linejoin="round"/>
+  <path d="M170 330 L 160 268 C 160 236 200 222 236 222 C 272 222 312 236 312 268 L 302 330 Z" fill="#74ad58" stroke="#3f6f2c" stroke-width="3" stroke-linejoin="round"/>
   <path d="M182 256 C 190 236 282 236 290 256 L 298 330 L 174 330 Z" fill="#f3d27e"/>
   <g clip-path="url(#bellyClip)" fill="none" stroke="#d1a94e" stroke-width="4">
     <line x1="170" y1="270" x2="302" y2="270"/>
@@ -63,11 +63,11 @@
   </g>
 
   <!-- head -->
-  <path d="M236 78 C 281 78 318 110 318 150 C 318 166 323 172 323 186 C 323 212 284 232 236 232 C 188 232 149 212 149 186 C 149 172 154 166 154 150 C 154 110 191 78 236 78 Z" fill="url(#headSkin)" stroke="#2f6357" stroke-width="3"/>
+  <path d="M236 78 C 281 78 318 110 318 150 C 318 166 323 172 323 186 C 323 212 284 232 236 232 C 188 232 149 212 149 186 C 149 172 154 166 154 150 C 154 110 191 78 236 78 Z" fill="url(#headSkin)" stroke="#3f6f2c" stroke-width="3"/>
 
   <g clip-path="url(#headClip)">
-    <ellipse cx="236" cy="94" rx="50" ry="20" fill="#a9d6c8" opacity="0.35"/>
-    <ellipse cx="236" cy="226" rx="84" ry="36" fill="#a9d6c8" opacity="0.6"/>
+    <ellipse cx="236" cy="94" rx="50" ry="20" fill="#cde8ad" opacity="0.35"/>
+    <ellipse cx="236" cy="226" rx="84" ry="36" fill="#cde8ad" opacity="0.6"/>
   </g>
   <g>
     <ellipse cx="200" cy="160" rx="17" ry="19" fill="#fff"/>
@@ -79,9 +79,9 @@
     <circle cx="198" cy="168" r="2" fill="#fff"/>
     <circle cx="266" cy="168" r="2" fill="#fff"/>
   </g>
-  <path d="M184 132 Q 198 124 212 130 M260 130 Q 274 124 288 132" fill="none" stroke="#2f6357" stroke-width="4" stroke-linecap="round"/>
-  <ellipse cx="229" cy="186" rx="2.6" ry="3.2" transform="rotate(-20 229 186)" fill="#2f6357"/>
-  <ellipse cx="243" cy="186" rx="2.6" ry="3.2" transform="rotate(20 243 186)" fill="#2f6357"/>
+  <path d="M184 132 Q 198 124 212 130 M260 130 Q 274 124 288 132" fill="none" stroke="#3f6f2c" stroke-width="4" stroke-linecap="round"/>
+  <ellipse cx="229" cy="186" rx="2.6" ry="3.2" transform="rotate(-20 229 186)" fill="#3f6f2c"/>
+  <ellipse cx="243" cy="186" rx="2.6" ry="3.2" transform="rotate(20 243 186)" fill="#3f6f2c"/>
   <path d="M216 198 Q 236 201 256 198 Q 253 222 236 224 Q 219 222 216 198 Z" fill="#5a2230" stroke="#1d2a2a" stroke-width="3.5" stroke-linejoin="round"/>
   <path d="M224 216 Q 236 207 248 216 Q 243 222 236 222 Q 229 222 224 216 Z" fill="#ef7d8a"/>
   <ellipse cx="174" cy="190" rx="13" ry="8" fill="#ff8fb1" opacity="0.55"/>
@@ -96,11 +96,11 @@
   <ellipse cx="160" cy="352" rx="10" ry="26" transform="rotate(-20 160 352)" fill="#fff" opacity="0.4"/>
 
   <g transform="translate(20 0)">
-  <g fill="url(#skin)" stroke="#2f6357" stroke-width="3" stroke-linejoin="round">
+  <g fill="url(#skin)" stroke="#3f6f2c" stroke-width="3" stroke-linejoin="round">
     <path d="M186 240 C 156 240 134 266 134 302 C 134 338 144 364 162 362 C 180 360 188 326 190 298 C 192 276 200 250 186 240 Z" transform="translate(-10 0)"/>
     <path d="M286 240 C 316 240 338 266 338 302 C 338 338 328 364 310 362 C 292 360 284 326 282 298 C 280 276 272 250 286 240 Z" transform="translate(10 0)"/>
   </g>
-  <g fill="#2f6357" opacity="0.5">
+  <g fill="#3f6f2c" opacity="0.5">
     <circle cx="144" cy="290" r="5"/><circle cx="140" cy="318" r="6"/><circle cx="152" cy="340" r="4"/><circle cx="162" cy="304" r="4"/>
     <circle cx="328" cy="290" r="5"/><circle cx="332" cy="318" r="6"/><circle cx="320" cy="340" r="4"/><circle cx="310" cy="304" r="4"/>
   </g>
