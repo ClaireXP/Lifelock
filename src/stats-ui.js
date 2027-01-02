@@ -7,7 +7,7 @@ import {
 } from "./goals.js";
 import { createSheet } from "./sheet.js";
 import {
-  completionDetail, cumulative, dateRange, liveDayTasks, logDateFor, longestStreak, percentOfGoal, resolveLayout,
+  completionDetail, cumulative, weeklyDetail, dateRange, liveDayTasks, logDateFor, longestStreak, percentOfGoal, resolveLayout,
   streakSeries, sumByDate, summarize,
 } from "./stats.js";
 import { button, element } from "./ui.js";
@@ -52,8 +52,7 @@ function goalCard(id, icon, title, format, note) {
       const raw = rows.map((row) => (row?.[metric.column] == null ? null : Number(row[metric.column])));
       const percents = rows.map((row, index) => percentOfGoal(raw[index], row?.[metric.goalColumn] ?? current));
       const hits = rows.map((row) => dayHit(id, row));
-      // Days that count: every earlier day with a check-in, plus today once its goal is hit.
-      const viable = hits.filter((hit, index) => hit !== null && (ctx.dates[index] !== today || hit)).length;
+      const viable = hits.filter((hit) => hit !== null).length;
       const latest = [...rows].reverse().find((row) => row?.[metric.goalColumn] != null);
       return { goal: current ?? (latest ? Number(latest[metric.goalColumn]) : null), values: raw.map(scale), percents, hit: hits.filter(Boolean).length, viable };
     };
@@ -123,16 +122,25 @@ const CARDS = [
     const detail = (userId) => completionDetail(ctx.data.dayResults, userId, ctx.dates, today, liveDayTasks(ctx.data, userId, today));
     const summary = (result) => {
       const average = summarize(result.percent).average;
-      return { average, done: summarize(result.done).total, perfect: result.percent.filter((value) => value === 100).length };
+      return { average, done: summarize(result.done).total, total: summarize(result.total).total,
+        perfect: result.percent.filter((value) => value === 100).length };
+    };
+    const ratio = (met, total) => (total ? `${met}/${total} · ${fmtPercent((100 * met) / total)}` : "—");
+    const tallies = [];
+    const tally = (name, userId, result) => {
+      const weekly = weeklyDetail(ctx.data.dayResults, ctx.data, userId, ctx.dates, today);
+      tallies.push([name, ratio(result.done, result.total), ratio(weekly.met, weekly.total)]);
     };
     const mine = detail(ctx.userId);
     const me = summary(mine);
+    tally("You", ctx.userId, me);
     const series = [{ key: "you", label: "You", values: mine.done, color: ctx.accent }];
     const percentSeries = [{ key: "you", label: "You", values: mine.percent, color: ctx.accent }];
     let partnerLine = null;
     if (ctx.partnerId) {
       const theirs = detail(ctx.partnerId);
       const them = summary(theirs);
+      tally(ctx.partnerName, ctx.partnerId, them);
       series.push({ key: "partner", label: ctx.partnerName, values: theirs.done, color: ctx.partnerColor });
       percentSeries.push({ key: "partner", label: ctx.partnerName, values: theirs.percent, color: ctx.partnerColor });
       partnerLine = `${ctx.partnerName}: ${them.average == null ? "no data" : `${fmtPercent(them.average)} avg`} · ${plural(them.done, "task")} done · ${plural(them.perfect, "perfect day")}`;
@@ -141,7 +149,12 @@ const CARDS = [
       sub: partnerLine || plural(me.perfect, "perfect day"), spark: mine.percent, sparkType: "bar", type: "bar", series, views: {
         total: { label: "Tasks done", series, format: fmtInt },
         percent: { label: "% done", series: percentSeries, goal: 100, goalLabel: "all done", format: fmtPercent } },
-      details: [`You: ${plural(me.perfect, "perfect day")}`, "Counts daily tasks and one-time tasks due that day, including today so far. Voided tasks are skipped."] };
+      extra: element("table", { className: "completion-table" },
+        element("thead", {}, element("tr", {}, element("th", {}, ""), element("th", {}, "Daily tasks"), element("th", {}, "Weekly tasks"))),
+        element("tbody", {}, ...tallies.map(([name, daily, weekly]) => element("tr", {},
+          element("th", { scope: "row" }, name), element("td", {}, daily), element("td", {}, weekly))))),
+      details: [`You: ${plural(me.perfect, "perfect day")}`,
+        "Daily counts daily tasks and one-time tasks due that day, including today so far. Weekly counts each weekly task once per week (Mon–Sun), including this week so far. Voided tasks are skipped."] };
   } },
   { id: "goals", icon: "🎯", title: "Goals hit per day", build(ctx) {
     const count = (userId) => ctx.dates.map((date) => {
@@ -256,6 +269,7 @@ export function mountStats(container, store, isVisible) {
         ? chart({ dates: ctx.dates, series: shown, type: view.type, goal: view.goal, goalLabel: view.goalLabel, format: view.format })
         : element("p", { className: "empty" }, "Everyone is hidden. Tap a name below to show them.")),
       info.body ? null : legend,
+      info.extra || null,
       ...(info.details || []).map((line) => element("p", { className: "muted small" }, line)),
       definition.health ? element("p", { className: "muted tiny" }, "You and your partner can see each other's check-ins.") : null) : null;
     return element("article", { className: `stat-card${open ? " open" : ""}`, "data-card": definition.id }, summary, detail);

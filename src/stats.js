@@ -30,14 +30,48 @@ export function completionDetail(dayResults, userId, dates, today = null, liveTa
   const byDate = new Map(dayResults.filter((row) => row.user_id === userId).map((row) => [row.local_date, row]));
   const percent = [];
   const done = [];
+  const total = [];
   for (const date of dates) {
     const tasks = date === today && liveTasks ? liveTasks
       : (byDate.get(date)?.snapshot?.tasks || []).filter((task) => !task.voided && countsTowardDay(task.kind, task.due_date, date));
     const finished = tasks.filter((task) => task.completed).length;
     percent.push(tasks.length ? Math.round(100 * finished / tasks.length) : null);
     done.push(tasks.length ? finished : null);
+    total.push(tasks.length ? tasks.length : null);
   }
-  return { percent, done };
+  return { percent, done, total };
+}
+
+const isWeekly = (kind) => kind === "weekly" || kind === "x_per_week";
+const isSunday = (date) => new Date(`${date}T00:00:00Z`).getUTCDay() === 0;
+
+// Weekly tasks met vs due for weeks ending (Sunday) in `dates`, judged from that Sunday's snapshot.
+// The week in progress counts too: tasks not met yet count as not met so far.
+export function weeklyDetail(dayResults, data, userId, dates, today) {
+  const byDate = new Map(dayResults.filter((row) => row.user_id === userId).map((row) => [row.local_date, row]));
+  let met = 0;
+  let total = 0;
+  for (const date of dates) {
+    if (date >= today || !isSunday(date)) continue;
+    for (const task of byDate.get(date)?.snapshot?.tasks || []) {
+      if (!isWeekly(task.kind) || task.voided) continue;
+      total += 1;
+      if (Number(task.week_count || 0) >= Number(task.target || 1)) met += 1;
+    }
+  }
+  if (dates.includes(today)) {
+    const monday = addDays(today, -((new Date(`${today}T00:00:00Z`).getUTCDay() + 6) % 7));
+    const thisWeek = (entry) => entry.user_id === userId && entry.local_date >= monday && entry.local_date <= today;
+    for (const task of data.tasks || []) {
+      if (!isWeekly(task.kind) || !(data.assignments || []).some((entry) => entry.task_id === task.id && entry.user_id === userId)) continue;
+      if ((data.voids || []).some((entry) => entry.task_id === task.id && thisWeek(entry))) continue;
+      const count = (data.completions || []).filter((entry) => entry.task_id === task.id && thisWeek(entry) && entry.completed)
+        .reduce((sum, entry) => sum + Number(entry.times ?? 1), 0);
+      total += 1;
+      if (count >= Number(task.target || 1)) met += 1;
+    }
+  }
+  return { met, total };
 }
 
 export function completionSeries(dayResults, userId, dates) {

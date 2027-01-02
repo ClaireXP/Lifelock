@@ -3,7 +3,7 @@ import test from "node:test";
 import { creatureMood, levelForXp, levelProgress } from "../src/creature.js";
 import {
   completionDetail, completionSeries, cumulative, dateRange, earnHint, liveDayTasks, logDateFor, longestStreak,
-  percentOfGoal, perfectDaysToEarn, resolveLayout, streakSeries, sumByDate,
+  percentOfGoal, perfectDaysToEarn, resolveLayout, streakSeries, sumByDate, weeklyDetail,
 } from "../src/stats.js";
 import { todayAgenda } from "../src/task-model.js";
 import { countHits, dayCriteria, tierReward, todayCriteria } from "../src/streak-tiers.js";
@@ -104,7 +104,7 @@ test("stats include today: live task completion, longest streak, and sleep/scree
   const results = [{ user_id: "a", local_date: "2025-03-02", streak: 6,
     snapshot: { tasks: [{ kind: "daily", completed: true }, { kind: "daily", completed: true }, { kind: "daily", completed: false }] } }];
   assert.deepEqual(completionDetail(results, "a", ["2025-03-01", "2025-03-02", today], today, live),
-    { percent: [null, 67, 50], done: [null, 2, 1] });
+    { percent: [null, 67, 50], done: [null, 2, 1], total: [null, 3, 2] });
   assert.equal(longestStreak([...results, { user_id: "b", local_date: today, streak: 40 }], "a", 2), 6);
   assert.equal(longestStreak([], "a", 3), 3);
   assert.equal(logDateFor("sleep", today), "2025-03-02");
@@ -113,6 +113,27 @@ test("stats include today: live task completion, longest streak, and sleep/scree
   assert.equal(percentOfGoal(6, 8), 75);
   assert.equal(percentOfGoal(null, 8), null);
   assert.equal(percentOfGoal(6, null), null);
+});
+
+test("weekly tasks are tallied once per week from Sunday's snapshot, plus this week so far", () => {
+  const today = "2025-03-05";
+  const dates = dateRange(today, 10);
+  const results = [{ user_id: "a", local_date: "2025-03-02", snapshot: { tasks: [
+    { kind: "weekly", target: null, week_count: 1, voided: false },
+    { kind: "x_per_week", target: 3, week_count: 2, voided: false },
+    { kind: "x_per_week", target: 3, week_count: 0, voided: true },
+    { kind: "daily", completed: true }] } },
+  { user_id: "a", local_date: "2025-03-01", snapshot: { tasks: [{ kind: "weekly", week_count: 0 }] } }];
+  const data = {
+    tasks: [{ id: "w1", kind: "x_per_week", target: 2 }, { id: "w2", kind: "weekly" }, { id: "d1", kind: "daily" }],
+    assignments: ["w1", "w2", "d1"].map((task_id) => ({ task_id, user_id: "a" })),
+    completions: [{ task_id: "w1", user_id: "a", local_date: "2025-03-03", completed: true },
+      { task_id: "w1", user_id: "a", local_date: "2025-03-05", completed: true },
+      { task_id: "w2", user_id: "a", local_date: "2025-03-02", completed: true }],
+    voids: [],
+  };
+  assert.deepEqual(weeklyDetail(results, data, "a", dates, today), { met: 2, total: 4 },
+    "last week 1 of 2 (voided skipped); this week w1 is met and w2's completion was last week");
 });
 
 test("saved stats layout keeps order, drops unknown cards, and adds new ones", () => {

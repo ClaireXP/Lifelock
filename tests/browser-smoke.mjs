@@ -934,6 +934,8 @@ try {
   await statsPanel.getByRole("button", { name: /Task completion/ }).click();
   const completionCard = statsPanel.locator('[data-card="completion"]');
   assert.equal(await completionCard.locator(".legend-item").count(), 2, "one line per person");
+  assert.deepEqual(await completionCard.locator(".completion-table thead th").allTextContents(), ["", "Daily tasks", "Weekly tasks"]);
+  assert.equal(await completionCard.locator(".completion-table tbody tr").count(), 2, "a row for each person");
   const youLine = completionCard.getByRole("button", { name: "You", exact: true });
   await youLine.click();
   assert.equal(await youLine.getAttribute("aria-pressed"), "false");

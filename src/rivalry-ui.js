@@ -16,8 +16,8 @@ export function currentGoal(data, userId, metric) {
   return cups != null ? Number(cups) : null;
 }
 
-// Average % of the daily water goal (each day capped at 100%) over the eligible days so far this period:
-// every earlier day (unlogged = 0%) plus today once it's hit, so an unfinished day doesn't drag it down.
+// Average % of the daily water goal (each day capped at 100%) over the days so far this period,
+// including today's progress; unlogged days count as 0%.
 export function averageGoalPercent(rows, range, today, fallbackGoal = null) {
   const percentOn = (day) => {
     const row = rows.find((entry) => entry.local_date === day);
@@ -25,8 +25,7 @@ export function averageGoalPercent(rows, range, today, fallbackGoal = null) {
     return row && goal > 0 ? Math.min(100, (100 * Number(row.cups || 0)) / goal) : 0;
   };
   const percents = [];
-  for (let day = range.start; day < range.end && day < today; day = addDays(day, 1)) percents.push(percentOn(day));
-  if (today >= range.start && today < range.end && percentOn(today) >= 100) percents.push(100);
+  for (let day = range.start; day < range.end && day <= today; day = addDays(day, 1)) percents.push(percentOn(day));
   return percents.length ? Math.round(percents.reduce((a, b) => a + b, 0) / percents.length) : 0;
 }
 // Average minutes per logged day so far; null when nothing was logged.
