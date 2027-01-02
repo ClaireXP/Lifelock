@@ -40,8 +40,11 @@ export function rivalryScores(data, userId, period, today) {
   const mine = (rows) => rows.filter((row) => row.user_id === userId && inRange(row.local_date, range));
   const water = mine(data.water.logs);
   const health = mine(data.goals.logs);
-  const goalsHit = METRICS.reduce((total, metric) =>
-    total + (metric.id === "water" ? water : health).filter((row) => dayHit(metric.id, row)).length, 0);
+  // Sleep and screen time count for the day after they're logged (last night's sleep is today's),
+  // so the period uses the logs from the day before each of its days — e.g. Dec 31's on Jan 1.
+  const nights = data.goals.logs.filter((row) => row.user_id === userId && inRange(addDays(row.local_date, 1), range));
+  const rowsFor = (metric) => (metric === "water" ? water : metric === "sleep" || metric === "screen" ? nights : health);
+  const goalsHit = METRICS.reduce((total, metric) => total + rowsFor(metric.id).filter((row) => dayHit(metric.id, row)).length, 0);
   const hatched = (data.pets.owned || []).filter((row) => row.user_id === userId && row.hatched_at
     && inRange(row.hatched_at.slice(0, 10), range)).length;
   return {
@@ -50,8 +53,8 @@ export function rivalryScores(data, userId, period, today) {
     tasks: mine(data.completions).filter((row) => row.completed !== false).length,
     water: averageGoalPercent(water, range, today, currentGoal(data, userId, "water") ?? 8),
     steps: sum(health, (row) => row.steps),
-    sleep: averageMinutes(health, "sleep_minutes", today),
-    screen: averageMinutes(health, "screen_minutes", today),
+    sleep: averageMinutes(nights, "sleep_minutes", today),
+    screen: averageMinutes(nights, "screen_minutes", today),
     pets: hatched,
   };
 }

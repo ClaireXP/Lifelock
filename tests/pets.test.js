@@ -46,6 +46,19 @@ test("rivalry scores only count the current period for each member", () => {
   assert.equal(rivalryScores(data, B, "week", "2024-03-13").xp, 40);
 });
 
+test("rivalry counts last night's sleep and screen time on the first day of a month", () => {
+  const data = {
+    ledger: [], completions: [], water: { logs: [] }, pets: { owned: [] },
+    goals: { logs: [
+      { user_id: "a", local_date: "2024-03-31", steps: 9000, step_goal: 8000, sleep_minutes: 500, sleep_goal: 480, screen_minutes: 90, screen_goal: 120 },
+      { user_id: "a", local_date: "2024-04-30", sleep_minutes: 300, sleep_goal: 480 },
+    ] },
+  };
+  const april = rivalryScores(data, "a", "month", "2024-04-01");
+  assert.deepEqual([april.sleep, april.screen, april.goals, april.steps], [500, 90, 2, 0],
+    "March 31's sleep and screen count for April 1; its steps stay in March");
+});
+
 test("pets are tagged by their quest and timed quests are flagged", () => {
   const byId = (id) => SPECIES.find((item) => item.id === id);
   const tags = (id) => speciesTags(byId(id)).map((tag) => tag.id);
