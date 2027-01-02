@@ -29,8 +29,12 @@
       <stop offset="0" stop-color="#c77b56"/>
       <stop offset="1" stop-color="#8e4d33"/>
     </linearGradient>
-    <clipPath id="headClip"><ellipse cx="236" cy="158" rx="84" ry="72"/></clipPath>
+    <clipPath id="headClip"><ellipse cx="236" cy="138" rx="80" ry="66"/><ellipse cx="236" cy="190" rx="92" ry="42"/></clipPath>
     <clipPath id="bellyClip"><path d="M182 256 C 190 236 282 236 290 256 L 298 330 L 174 330 Z"/></clipPath>
+    <radialGradient id="headSkin" gradientUnits="userSpaceOnUse" cx="210" cy="110" r="150">
+      <stop offset="0" stop-color="#7fb8a8"/>
+      <stop offset="1" stop-color="#3f7a6c"/>
+    </radialGradient>
   </defs>
   <rect width="512" height="512" fill="url(#bg)"/>
   <rect x="-40" y="-40" width="592" height="592" rx="150" fill="none" stroke="url(#rim)" stroke-width="110" filter="url(#soft)" opacity="0.85"/>
@@ -59,10 +63,15 @@
   </g>
 
   <!-- head -->
-  <ellipse cx="236" cy="158" rx="84" ry="72" fill="url(#skin)" stroke="#2f6357" stroke-width="3"/>
+  <g stroke="#2f6357" stroke-width="6">
+    <ellipse cx="236" cy="138" rx="80" ry="66"/>
+    <ellipse cx="236" cy="190" rx="92" ry="42"/>
+  </g>
+  <ellipse cx="236" cy="138" rx="80" ry="66" fill="url(#headSkin)"/>
+  <ellipse cx="236" cy="190" rx="92" ry="42" fill="url(#headSkin)"/>
   <g clip-path="url(#headClip)">
-    <ellipse cx="236" cy="96" rx="58" ry="26" fill="#a9d6c8" opacity="0.35"/>
-    <ellipse cx="236" cy="222" rx="80" ry="40" fill="#a9d6c8" opacity="0.6"/>
+    <ellipse cx="236" cy="94" rx="50" ry="20" fill="#a9d6c8" opacity="0.35"/>
+    <ellipse cx="236" cy="226" rx="84" ry="36" fill="#a9d6c8" opacity="0.6"/>
   </g>
   <g>
     <ellipse cx="200" cy="160" rx="17" ry="19" fill="#fff"/>
