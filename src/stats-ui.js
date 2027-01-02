@@ -1,26 +1,32 @@
 import { currentAccent } from "./accent.js";
 import { chart, sparkline } from "./charts.js";
 import { levelProgress } from "./creature.js";
-import { addDays, formatDuration } from "./health.js";
+import { formatDuration } from "./health.js";
 import {
   DAILY_GOAL_XP, METRICS, PERIOD_BONUS, dayHit, formatMetric, goalSentence, metricById, periodLabel, progressFor, progressText,
 } from "./goals.js";
 import { createSheet } from "./sheet.js";
 import {
-  completionSeries, cumulative, dateRange, resolveLayout, streakSeries, sumByDate, summarize,
+  completionDetail, cumulative, dateRange, liveDayTasks, logDateFor, longestStreak, percentOfGoal, resolveLayout,
+  streakSeries, sumByDate, summarize,
 } from "./stats.js";
 import { button, element } from "./ui.js";
 import { formatCups } from "./water.js";
 
 const LAYOUT_KEY = "lifelock:stats-layout";
 const RANGE_KEY = "lifelock:stats-range";
+const HIDDEN_KEY = "lifelock:stats-hidden";
 const hours = (minutes) => minutes == null ? null : Math.round(minutes / 6) / 10;
 const fmtHours = (value) => `${value}h`;
 const fmtInt = (value) => Math.round(value).toLocaleString();
+const fmtPercent = (value) => `${Math.round(value)}%`;
+const plural = (count, word) => `${count} ${word}${count === 1 ? "" : "s"}`;
 
+// The row that counts toward `date`: sleep and screen time come from the next morning's check-in.
 function rowFor(ctx, metric, userId, date) {
   const rows = metric.id === "water" ? ctx.data.water.logs : ctx.data.goals.logs;
-  return rows.find((row) => row.user_id === userId && row.local_date === date);
+  const logDate = logDateFor(metric.id, date);
+  return rows.find((row) => row.user_id === userId && row.local_date === logDate);
 }
 
 function goalOf(ctx, metric, userId) {
@@ -28,44 +34,80 @@ function goalOf(ctx, metric, userId) {
   return goal ? Number(goal.daily_target) : null;
 }
 
-// Water, screen time, sleep and steps all share one card: daily bars for both of you, your goal line,
-// and week/month progress in the details.
+// Water, screen time, sleep and steps: actual values (lines, left axis) and % of goal (faded bars, right axis)
+// for both of you; tap a legend item to hide that line.
 function goalCard(id, icon, title, format, note) {
   const metric = metricById(id);
-  const scale = (value) => (value == null ? null : id === "screen" || id === "sleep" ? hours(value) : Number(value));
+  const timed = id === "screen" || id === "sleep";
+  const scale = (value) => (value == null ? null : timed ? hours(value) : Number(value));
+  const average = (value) => value == null ? null
+    : timed ? formatDuration(Math.round(value * 60))
+      : id === "water" ? `${formatCups(Math.round(value * 4) / 4)} cups` : fmtInt(value);
   return { id, icon, title, health: id !== "water", build(ctx) {
-    const valuesFor = (userId) => ctx.dates.map((date) => scale(rowFor(ctx, metric, userId, date)?.[metric.column]));
-    const mine = valuesFor(ctx.userId);
-    const series = [{ label: "You", values: mine, color: metric.color }];
-    if (ctx.partnerId) series.push({ label: ctx.partnerName, values: valuesFor(ctx.partnerId), color: ctx.partnerColor });
-    const goal = goalOf(ctx, id, ctx.userId);
-    const hit = ctx.dates.filter((date) => dayHit(id, rowFor(ctx, metric, ctx.userId, date))).length;
-    const stats = summarize(mine);
-    const average = stats.average == null ? null
-      : id === "screen" || id === "sleep" ? formatDuration(Math.round(stats.average * 60))
-        : id === "water" ? `${formatCups(Math.round(stats.average * 4) / 4)} cups` : fmtInt(stats.average);
     const today = ctx.data.state.local_date;
+    const person = (userId) => {
+      const current = goalOf(ctx, id, userId);
+      const rows = ctx.dates.map((date) => rowFor(ctx, metric, userId, date));
+      const raw = rows.map((row) => (row?.[metric.column] == null ? null : Number(row[metric.column])));
+      const percents = rows.map((row, index) => percentOfGoal(raw[index], row?.[metric.goalColumn] ?? current));
+      const hits = rows.map((row) => dayHit(id, row));
+      // Days that count: every earlier day with a check-in, plus today once its goal is hit.
+      const viable = hits.filter((hit, index) => hit !== null && (ctx.dates[index] !== today || hit)).length;
+      const latest = [...rows].reverse().find((row) => row?.[metric.goalColumn] != null);
+      return { goal: current ?? (latest ? Number(latest[metric.goalColumn]) : null), values: raw.map(scale), percents, hit: hits.filter(Boolean).length, viable };
+    };
+    const me = person(ctx.userId);
+    const word = metric.atMost ? "limit" : "goal";
+    const series = [
+      { key: "you", label: "You", values: me.values, color: metric.color },
+      { key: "you-pct", label: `You % of ${word}`, values: me.percents, color: metric.color, axis: "right", type: "bar", faded: true }];
+    let partnerLine = null;
+    if (ctx.partnerId) {
+      const them = person(ctx.partnerId);
+      series.push({ key: "partner", label: ctx.partnerName, values: them.values, color: ctx.partnerColor },
+        { key: "partner-pct", label: `${ctx.partnerName} % of ${word}`, values: them.percents, color: ctx.partnerColor, axis: "right", type: "bar", faded: true });
+      const avg = summarize(them.values).average;
+      const pct = summarize(them.percents).average;
+      partnerLine = `${ctx.partnerName}: ${avg == null ? "no data" : `${average(avg)} avg`}${pct == null ? "" : ` · ${fmtPercent(pct)} of ${word}`}`
+        + (them.goal == null ? "" : ` · ${word} hit ${them.hit} of ${plural(them.viable, "day")}`);
+    }
+    const avg = summarize(me.values).average;
+    const pct = summarize(me.percents).average;
     const periodLine = (period, label) => {
       const progress = progressFor(ctx.data, ctx.userId, id, period, today);
       const last = periodLabel(id, period, today).includes("last");
       return progress ? `${last ? `Last ${period}` : label}: ${formatMetric(id, progress.total)} of ${formatMetric(id, progress.target)} · ${progressText(progress)}` : null;
     };
-    const partnerGoal = ctx.partnerId ? goalOf(ctx, id, ctx.partnerId) : null;
-    return { headline: average == null ? "No data yet" : `${average} avg`,
-      sub: goal == null ? "No goal yet — Settings → Goals" : `goal hit ${hit} day${hit === 1 ? "" : "s"} · ${goalSentence(id, goal)}`,
-      spark: mine, sparkType: "bar", type: "bar", series, goal: scale(goal),
-      goalLabel: goal == null ? "" : `${metric.atMost ? "limit" : "goal"} ${format(scale(goal))}`, format,
-      details: [periodLine("week", "This week"), periodLine("month", "This month"),
-        partnerGoal == null ? null : `${ctx.partnerName}'s goal: ${goalSentence(id, partnerGoal)}`, note].filter(Boolean) };
+    return { headline: avg == null ? "No data yet" : `${average(avg)} avg${pct == null ? "" : ` · ${fmtPercent(pct)} of ${word}`}`,
+      sub: me.goal == null ? "No goal yet — Settings → Goals" : `${word} hit ${me.hit} of ${plural(me.viable, "day")} · ${goalSentence(id, me.goal)}`,
+      spark: me.values, sparkType: "bar", type: "line", series, goal: scale(me.goal),
+      goalLabel: me.goal == null ? "" : `${word} ${format(scale(me.goal))}`, format, rightFormat: fmtPercent,
+      details: [partnerLine, periodLine("week", "This week"), periodLine("month", "This month"),
+        timed ? "Each day shows the sleep and screen time logged at that morning's check-in." : null, note].filter(Boolean) };
   } };
 }
 
 const CARDS = [
+  { id: "streak", icon: "🔥", title: "Streak history", build(ctx) {
+    const people = [{ name: "You", current: Number(ctx.data.state.streak) || 0, id: ctx.userId }];
+    if (ctx.partnerId) people.push({ name: ctx.partnerName, current: Number(ctx.partner.streak) || 0, id: ctx.partnerId });
+    for (const entry of people) entry.longest = longestStreak(ctx.data.dayResults, entry.id, entry.current);
+    const [me, them] = people;
+    const cell = (value, label) => element("div", { className: "streak-cell" },
+      element("strong", {}, String(value)), element("span", { className: "muted tiny" }, label));
+    return { headline: `${plural(me.current, "day")}`,
+      sub: `🏆 Longest ${me.longest}${them ? ` · ${ctx.partnerName}: 🔥 ${them.current} · 🏆 ${them.longest}` : ""}`,
+      spark: streakSeries(ctx.data.dayResults, ctx.userId, ctx.dates), series: [{ label: "Streak", values: [], color: "#ff9f43" }],
+      body: element("div", { className: "streak-compare" }, ...people.map((entry) => element("div", { className: "streak-person" },
+        element("span", { className: "small" }, entry.name),
+        element("div", { className: "streak-pair" }, cell(`🔥 ${entry.current}`, "current streak"), cell(`🏆 ${entry.longest}`, "longest streak"))))),
+      details: [`Freezes saved: ${ctx.data.state.freezes}`] };
+  } },
   { id: "xp", icon: "⭐", title: "XP over time", build(ctx) {
     const mine = cumulative(sumByDate(ctx.data.ledger, ctx.userId, ctx.dates, (row) => row.xp_delta));
-    const series = [{ label: "You", values: mine, color: ctx.accent }];
+    const series = [{ key: "you", label: "You", values: mine, color: ctx.accent }];
     if (ctx.partnerId) {
-      series.push({ label: ctx.partnerName, color: ctx.partnerColor,
+      series.push({ key: "partner", label: ctx.partnerName, color: ctx.partnerColor,
         values: cumulative(sumByDate(ctx.data.ledger, ctx.partnerId, ctx.dates, (row) => row.xp_delta)) });
     }
     const theirs = series[1]?.values.at(-1);
@@ -74,6 +116,52 @@ const CARDS = [
       spark: mine, series, format: fmtInt,
       details: [`Total XP: ${Number(ctx.data.state.xp).toLocaleString()}`, `Level ${levelProgress(Number(ctx.data.state.xp)).level}`] };
   } },
+  { id: "completion", icon: "✅", title: "Task completion", build(ctx) {
+    const today = ctx.data.state.local_date;
+    const detail = (userId) => completionDetail(ctx.data.dayResults, userId, ctx.dates, today, liveDayTasks(ctx.data, userId, today));
+    const summary = (result) => {
+      const average = summarize(result.percent).average;
+      return { average, done: summarize(result.done).total, perfect: result.percent.filter((value) => value === 100).length };
+    };
+    const mine = detail(ctx.userId);
+    const me = summary(mine);
+    const series = [
+      { key: "you-pct", label: "You %", values: mine.percent, color: ctx.accent, axis: "right", type: "bar", faded: true },
+      { key: "you", label: "You tasks", values: mine.done, color: ctx.accent }];
+    let partnerLine = null;
+    if (ctx.partnerId) {
+      const theirs = detail(ctx.partnerId);
+      const them = summary(theirs);
+      series.push({ key: "partner-pct", label: `${ctx.partnerName} %`, values: theirs.percent, color: ctx.partnerColor, axis: "right", type: "bar", faded: true },
+        { key: "partner", label: `${ctx.partnerName} tasks`, values: theirs.done, color: ctx.partnerColor });
+      partnerLine = `${ctx.partnerName}: ${them.average == null ? "no data" : `${fmtPercent(them.average)} avg`} · ${plural(them.done, "task")} done · ${plural(them.perfect, "perfect day")}`;
+    }
+    return { headline: me.average == null ? "No data yet" : `${fmtPercent(me.average)} avg · ${plural(me.done, "task")}`,
+      sub: partnerLine || plural(me.perfect, "perfect day"), spark: mine.percent, sparkType: "bar", type: "line",
+      series, format: fmtInt, rightFormat: fmtPercent,
+      details: [`You: ${plural(me.perfect, "perfect day")}`, "Counts daily tasks and one-time tasks due that day, including today so far. Voided tasks are skipped."] };
+  } },
+  { id: "goals", icon: "🎯", title: "Goals hit per day", build(ctx) {
+    const count = (userId) => ctx.dates.map((date) => {
+      const results = METRICS.map((metric) => dayHit(metric.id, rowFor(ctx, metric, userId, date)));
+      return results.some((hit) => hit !== null) ? results.filter(Boolean).length : null;
+    });
+    const mine = count(ctx.userId);
+    const series = [{ key: "you", label: "You", values: mine, color: ctx.accent }];
+    if (ctx.partnerId) series.push({ key: "partner", label: ctx.partnerName, values: count(ctx.partnerId), color: ctx.partnerColor });
+    const stats = summarize(mine);
+    const bonuses = ctx.data.goals.bonuses.filter((row) => row.user_id === ctx.userId && row.active);
+    return { headline: stats.total ? `${fmtInt(stats.total)} goals hit` : "No data yet",
+      sub: `${bonuses.length} weekly/monthly bonus${bonuses.length === 1 ? "" : "es"} earned`, spark: mine, sparkType: "bar",
+      type: "bar", series, goal: METRICS.length, goalLabel: "all 4", format: fmtInt,
+      details: ["Sleep and screen time count toward the day of the morning check-in that logged them.",
+        `Each daily hit is +${DAILY_GOAL_XP} XP. A full week is +${PERIOD_BONUS.week.xp} XP & ${PERIOD_BONUS.week.coins} coins; a full month +${PERIOD_BONUS.month.xp} XP & ${PERIOD_BONUS.month.coins} coins — per goal.`] };
+  } },
+  goalCard("water", "💧", "Water", (value) => formatCups(value),
+    "Log cups from the 💧 Drink water task. Reaching your goal checks it off automatically."),
+  goalCard("steps", "👟", "Steps", (value) => value >= 1000 ? `${Math.round(value / 100) / 10}k` : String(value)),
+  goalCard("screen", "📱", "Screen time", fmtHours, "Lower is better. Weekly & monthly limits need every day logged."),
+  goalCard("sleep", "😴", "Sleep", fmtHours),
   { id: "coins", icon: "🪙", title: "Coins", build(ctx) {
     const earned = sumByDate(ctx.data.ledger, ctx.userId, ctx.dates, (row) => Math.max(0, row.coin_delta));
     const spent = sumByDate(ctx.data.ledger, ctx.userId, ctx.dates, (row) => Math.min(0, row.coin_delta));
@@ -82,48 +170,16 @@ const CARDS = [
     return { headline: `${Number(ctx.data.state.coins).toLocaleString()} coins`,
       sub: `+${fmtInt(totalEarned)} earned · −${fmtInt(totalSpent)} spent`, spark: earned, sparkType: "bar",
       type: "bar", format: fmtInt, series: [
-        { label: "Earned", values: earned, color: ctx.accent },
-        { label: "Spent", values: spent, color: "#ff7a85" }],
+        { key: "earned", label: "Earned", values: earned, color: ctx.accent },
+        { key: "spent", label: "Spent", values: spent, color: "#ff7a85" }],
       details: ["Coins come from finishing your day: 10 + your streak (max 40), plus a bonus every 7 days."] };
   } },
-  { id: "completion", icon: "✅", title: "Task completion", build(ctx) {
-    const values = completionSeries(ctx.data.dayResults, ctx.userId, ctx.dates);
-    const stats = summarize(values);
-    const perfect = values.filter((value) => value === 100).length;
-    return { headline: stats.average == null ? "No data yet" : `${Math.round(stats.average)}% avg`,
-      sub: `${perfect} perfect day${perfect === 1 ? "" : "s"}`, spark: values, type: "bar", sparkType: "bar",
-      series: [{ label: "Daily tasks done", values, color: ctx.accent }], format: (value) => `${value}%`,
-      details: ["Counts daily tasks and one-time tasks due that day. Voided tasks are skipped."] };
-  } },
-  { id: "streak", icon: "🔥", title: "Streak history", build(ctx) {
-    const values = streakSeries(ctx.data.dayResults, ctx.userId, ctx.dates);
-    const stats = summarize(values);
-    return { headline: `${ctx.data.state.streak} day${ctx.data.state.streak === 1 ? "" : "s"}`,
-      sub: stats.max == null ? "current streak" : `best in range: ${stats.max}`, spark: values,
-      series: [{ label: "Streak", values, color: "#ff9f43" }], format: fmtInt,
-      details: [`Freezes saved: ${ctx.data.state.freezes}`] };
-  } },
-  goalCard("water", "💧", "Water", (value) => formatCups(value),
-    "Log cups from the 💧 Drink water task. Reaching your goal checks it off automatically."),
-  goalCard("screen", "📱", "Screen time", fmtHours, "Lower is better. Weekly & monthly limits need every day logged."),
-  goalCard("sleep", "😴", "Sleep", fmtHours),
-  goalCard("steps", "👟", "Steps", (value) => value >= 1000 ? `${Math.round(value / 100) / 10}k` : String(value)),
-  { id: "goals", icon: "🎯", title: "Goals hit per day", build(ctx) {
-    const count = (userId) => ctx.dates.map((date) => {
-      const results = METRICS.map((metric) => dayHit(metric.id, rowFor(ctx, metric, userId, date)));
-      return results.some((hit) => hit !== null) ? results.filter(Boolean).length : null;
-    });
-    const mine = count(ctx.userId);
-    const series = [{ label: "You", values: mine, color: ctx.accent }];
-    if (ctx.partnerId) series.push({ label: ctx.partnerName, values: count(ctx.partnerId), color: ctx.partnerColor });
-    const stats = summarize(mine);
-    const bonuses = ctx.data.goals.bonuses.filter((row) => row.user_id === ctx.userId && row.active);
-    return { headline: stats.total ? `${fmtInt(stats.total)} goals hit` : "No data yet",
-      sub: `${bonuses.length} weekly/monthly bonus${bonuses.length === 1 ? "" : "es"} earned`, spark: mine, sparkType: "bar",
-      type: "bar", series, goal: METRICS.length, goalLabel: "all 4", format: fmtInt,
-      details: [`Each daily hit is +${DAILY_GOAL_XP} XP. A full week is +${PERIOD_BONUS.week.xp} XP & ${PERIOD_BONUS.week.coins} coins; a full month +${PERIOD_BONUS.month.xp} XP & ${PERIOD_BONUS.month.coins} coins — per goal.`] };
-  } },];
+];
 
+function loadHidden() {
+  try { return new Set(JSON.parse(localStorage.getItem(HIDDEN_KEY)) || []); }
+  catch { return new Set(); }
+}
 function loadLayout() {
   try { return resolveLayout(JSON.parse(localStorage.getItem(LAYOUT_KEY)), CARDS.map((card) => card.id)); }
   catch { return resolveLayout(null, CARDS.map((card) => card.id)); }
@@ -133,23 +189,23 @@ export function mountStats(container, store, isVisible) {
   let layout = loadLayout();
   let range = Number(localStorage.getItem(RANGE_KEY)) || 30;
   const expanded = new Set();
-  const totals = element("div", { className: "stat-row" });
+  const hidden = loadHidden();
   const ranges = element("div", { className: "segmented" });
   const cards = element("div", { className: "stat-cards" });
   container.replaceChildren(
     element("div", { className: "section-heading" },
-      element("p", { className: "muted small" }, "You vs your partner over time"),
+      element("p", { className: "muted small" }, "You vs your partner over the last days, including today"),
       button("Customize", openCustomize, "button secondary small-button")),
-    totals, ranges, cards);
+    ranges, cards);
 
   function context() {
     const { data, user } = store;
     const partner = data.profiles.find((profile) => profile.id !== user.id);
     const accent = currentAccent();
-    return { data, userId: user.id, accent,
+    return { data, userId: user.id, accent, partner,
       partnerId: partner?.id, partnerName: partner ? store.nameFor(partner.id) : "",
       partnerColor: accent === "#f5b942" ? "#ff6b9a" : "#f5b942",
-      dates: dateRange(addDays(data.state.local_date, -1), range) };
+      dates: dateRange(data.state.local_date, range) };
   }
 
   function card(definition, ctx) {
@@ -166,10 +222,23 @@ export function mountStats(container, store, isVisible) {
       if (expanded.has(definition.id)) expanded.delete(definition.id); else expanded.add(definition.id);
       render();
     });
+    const shown = info.series.filter((item) => !hidden.has(`${definition.id}:${item.key}`));
+    const legend = info.series.length > 1 ? element("div", { className: "legend" }, ...info.series.map((item) => {
+      const id = `${definition.id}:${item.key}`;
+      const visible = !hidden.has(id);
+      return element("button", { type: "button", className: `legend-item${visible ? "" : " off"}`, "aria-pressed": String(visible),
+        title: visible ? `Hide ${item.label}` : `Show ${item.label}`, onClick: () => {
+          if (hidden.has(id)) hidden.delete(id); else hidden.add(id);
+          localStorage.setItem(HIDDEN_KEY, JSON.stringify([...hidden]));
+          render();
+        } }, element("i", { className: item.faded ? "faded" : "", style: `--swatch:${item.color}` }), item.label);
+    })) : null;
     const detail = open ? element("div", { className: "stat-detail" },
-      chart({ dates: ctx.dates, series: info.series, type: info.type, goal: info.goal, goalLabel: info.goalLabel, format: info.format }),
-      info.series.length > 1 ? element("div", { className: "legend" }, ...info.series.map((item) =>
-        element("span", {}, element("i", { style: `background:${item.color}` }), item.label))) : null,
+      info.body || (shown.length
+        ? chart({ dates: ctx.dates, series: shown, type: info.type, goal: info.goal, goalLabel: info.goalLabel,
+          format: info.format, rightFormat: info.rightFormat })
+        : element("p", { className: "empty" }, "All lines are hidden. Tap one below to show it.")),
+      info.body ? null : legend,
       ...(info.details || []).map((line) => element("p", { className: "muted small" }, line)),
       definition.health ? element("p", { className: "muted tiny" }, "You and your partner can see each other's check-ins.") : null) : null;
     return element("article", { className: `stat-card${open ? " open" : ""}`, "data-card": definition.id }, summary, detail);
@@ -177,14 +246,6 @@ export function mountStats(container, store, isVisible) {
 
   function render() {
     if (!store.data.state) return;
-    const { state } = store.data;
-    const progress = levelProgress(Number(state.xp));
-    totals.replaceChildren(
-      ...[["🏅", `Lv ${progress.level}`, "level"], ["⭐", Number(state.xp).toLocaleString(), "total XP"],
-        ["🪙", Number(state.coins).toLocaleString(), "coins"], ["🔥", String(state.streak), "streak"]]
-        .map(([icon, value, label]) => element("div", { className: "stat-pill" },
-          element("span", { className: "stat-icon", "aria-hidden": "true" }, icon), element("strong", {}, value),
-          element("span", { className: "muted tiny" }, label))));
     ranges.replaceChildren(...[7, 30, 90].map((days) => {
       const choice = button(`${days} days`, () => {
         range = days;

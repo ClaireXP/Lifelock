@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { creatureMood, levelForXp, levelProgress } from "../src/creature.js";
 import {
-  completionSeries, cumulative, dateRange, earnHint, perfectDaysToEarn, resolveLayout, streakSeries, sumByDate,
+  completionDetail, completionSeries, cumulative, dateRange, earnHint, liveDayTasks, logDateFor, longestStreak,
+  percentOfGoal, perfectDaysToEarn, resolveLayout, streakSeries, sumByDate,
 } from "../src/stats.js";
 import { todayAgenda } from "../src/task-model.js";
 import { countHits, dayCriteria, tierReward, todayCriteria } from "../src/streak-tiers.js";
@@ -86,6 +87,32 @@ test("stat series bucket rows by day for one member", () => {
   ];
   assert.deepEqual(completionSeries(results, "a", dates), [67, null, null]);
   assert.deepEqual(streakSeries(results, "a", dates), [4, 0, null]);
+});
+
+test("stats include today: live task completion, longest streak, and sleep/screen shifted to the check-in day", () => {
+  const today = "2025-03-03";
+  const data = {
+    tasks: [{ id: "t1", kind: "daily" }, { id: "t2", kind: "daily" }, { id: "t3", kind: "once", due_date: today },
+      { id: "t4", kind: "weekly" }, { id: "t5", kind: "daily" }],
+    assignments: ["t1", "t2", "t3", "t4"].map((task_id) => ({ task_id, user_id: "a" })).concat({ task_id: "t5", user_id: "b" }),
+    completions: [{ task_id: "t1", user_id: "a", local_date: today, completed: true },
+      { task_id: "t2", user_id: "a", local_date: "2025-03-02", completed: true }],
+    voids: [{ task_id: "t3", user_id: "a", local_date: today }],
+  };
+  const live = liveDayTasks(data, "a", today);
+  assert.equal(live.length, 2, "weekly, voided and other people's tasks are skipped");
+  const results = [{ user_id: "a", local_date: "2025-03-02", streak: 6,
+    snapshot: { tasks: [{ kind: "daily", completed: true }, { kind: "daily", completed: true }, { kind: "daily", completed: false }] } }];
+  assert.deepEqual(completionDetail(results, "a", ["2025-03-01", "2025-03-02", today], today, live),
+    { percent: [null, 67, 50], done: [null, 2, 1] });
+  assert.equal(longestStreak([...results, { user_id: "b", local_date: today, streak: 40 }], "a", 2), 6);
+  assert.equal(longestStreak([], "a", 3), 3);
+  assert.equal(logDateFor("sleep", today), "2025-03-02");
+  assert.equal(logDateFor("screen", today), "2025-03-02");
+  assert.equal(logDateFor("water", today), today);
+  assert.equal(percentOfGoal(6, 8), 75);
+  assert.equal(percentOfGoal(null, 8), null);
+  assert.equal(percentOfGoal(6, null), null);
 });
 
 test("saved stats layout keeps order, drops unknown cards, and adds new ones", () => {

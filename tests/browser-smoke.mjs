@@ -927,6 +927,20 @@ try {
   await statsPanel.locator('[data-card="xp"] svg.chart').waitFor();
   await statsPanel.getByText("100% avg").waitFor();
   await statsPanel.locator('[data-card="steps"]').getByText("Steps", { exact: true }).waitFor();
+  assert.equal(await statsPanel.getByText("total XP", { exact: true }).count(), 0, "the totals row is gone from stats");
+  await statsPanel.getByRole("button", { name: /Streak history/ }).click();
+  await statsPanel.locator('[data-card="streak"] .streak-compare').getByText("longest streak").first().waitFor();
+  assert.equal(await statsPanel.locator('[data-card="streak"] svg.chart').count(), 0);
+  await statsPanel.getByRole("button", { name: /Task completion/ }).click();
+  const completionCard = statsPanel.locator('[data-card="completion"]');
+  assert.equal(await completionCard.locator(".legend-item").count(), 4, "% and task count per person");
+  const youPercent = completionCard.getByRole("button", { name: "You %", exact: true });
+  await youPercent.click();
+  assert.equal(await youPercent.getAttribute("aria-pressed"), "false");
+  await youPercent.click();
+  assert.equal(await youPercent.getAttribute("aria-pressed"), "true");
+  await statsPanel.getByRole("button", { name: /^Water/ }).click();
+  await statsPanel.locator('[data-card="water"]').getByRole("button", { name: /You % of goal/ }).waitFor();
   await shot("stats");
   await statsPanel.getByRole("button", { name: "Customize" }).click();
   await sheet.getByLabel("😴 Sleep").uncheck();
@@ -935,7 +949,7 @@ try {
   await closeSheet();
   assert.equal(await statsPanel.locator('[data-card="sleep"]').count(), 0);
   assert.deepEqual(await statsPanel.locator("[data-card]").evaluateAll((cards) => cards.map((card) => card.dataset.card)),
-    ["xp", "coins", "completion", "streak", "water", "steps", "screen", "goals"]);
+    ["streak", "xp", "completion", "steps", "goals", "water", "screen", "coins"]);
   await statsPanel.getByRole("button", { name: "Close" }).click();
   await statsPanel.waitFor({ state: "hidden" });
 

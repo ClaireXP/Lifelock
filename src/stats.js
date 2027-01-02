@@ -13,14 +13,49 @@ export function sumByDate(rows, userId, dates, pick) {
   return dates.map((date) => totals.get(date));
 }
 
-export function completionSeries(dayResults, userId, dates) {
+const countsTowardDay = (kind, dueDate, date) => kind === "daily" || (kind === "once" && dueDate === date);
+
+// Today isn't settled yet, so its tasks come from the live completions instead of a day-result snapshot.
+export function liveDayTasks(data, userId, date) {
+  return (data.tasks || [])
+    .filter((task) => countsTowardDay(task.kind, task.due_date, date)
+      && (data.assignments || []).some((entry) => entry.task_id === task.id && entry.user_id === userId))
+    .filter((task) => !(data.voids || []).some((entry) => entry.task_id === task.id && entry.user_id === userId && entry.local_date === date))
+    .map((task) => ({ completed: (data.completions || []).some((entry) => entry.task_id === task.id
+      && entry.user_id === userId && entry.local_date === date && entry.completed) }));
+}
+
+// Per day: { percent, done } of daily tasks plus one-time tasks due that day (voided ones skipped).
+export function completionDetail(dayResults, userId, dates, today = null, liveTasks = null) {
   const byDate = new Map(dayResults.filter((row) => row.user_id === userId).map((row) => [row.local_date, row]));
-  return dates.map((date) => {
-    const tasks = (byDate.get(date)?.snapshot?.tasks || [])
-      .filter((task) => !task.voided && (task.kind === "daily" || (task.kind === "once" && task.due_date === date)));
-    if (!tasks.length) return null;
-    return Math.round(100 * tasks.filter((task) => task.completed).length / tasks.length);
-  });
+  const percent = [];
+  const done = [];
+  for (const date of dates) {
+    const tasks = date === today && liveTasks ? liveTasks
+      : (byDate.get(date)?.snapshot?.tasks || []).filter((task) => !task.voided && countsTowardDay(task.kind, task.due_date, date));
+    const finished = tasks.filter((task) => task.completed).length;
+    percent.push(tasks.length ? Math.round(100 * finished / tasks.length) : null);
+    done.push(tasks.length ? finished : null);
+  }
+  return { percent, done };
+}
+
+export function completionSeries(dayResults, userId, dates) {
+  return completionDetail(dayResults, userId, dates).percent;
+}
+
+export function longestStreak(dayResults, userId, current = 0) {
+  return Math.max(Number(current) || 0, ...dayResults.filter((row) => row.user_id === userId).map((row) => Number(row.streak) || 0));
+}
+
+// Sleep and screen time logged at the morning check-in are stored on the previous day's row
+// but count toward the check-in day (migration 000021).
+export const logDateFor = (metricId, date) => (metricId === "sleep" || metricId === "screen" ? addDays(date, -1) : date);
+
+// Percent of the day's goal; null when either side is missing.
+export function percentOfGoal(value, goal) {
+  if (value == null || goal == null || Number(goal) <= 0) return null;
+  return Math.round((100 * Number(value)) / Number(goal));
 }
 
 export function streakSeries(dayResults, userId, dates) {

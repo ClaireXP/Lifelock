@@ -317,7 +317,16 @@ input.switch:checked::after { transform: translateX(18px); }
 .chart .goal { stroke: #eef1f5; stroke-dasharray: 4 4; stroke-width: 1; opacity: .6; }
 .chart .goal-label { fill: #cfd6e2; font-size: 9px; }
 .legend { display: flex; gap: 14px; font-size: .8rem; color: var(--muted); }
-.legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 6px; }
+.legend { flex-wrap: wrap; gap: 6px 8px; }
+.legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 6px; background: var(--swatch); }
+.legend i.faded { opacity: .4; }
+.legend-item { display: inline-flex; align-items: center; padding: 4px 9px; border: 1px solid var(--line); border-radius: 999px; background: transparent; color: var(--text); font: inherit; font-size: .78rem; cursor: pointer; }
+.legend-item.off { opacity: .4; text-decoration: line-through; }
+.streak-compare { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 10px; }
+.streak-person { display: grid; gap: 6px; padding: 10px; border: 1px solid var(--line); border-radius: 14px; }
+.streak-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.streak-cell { display: grid; justify-items: center; gap: 2px; text-align: center; }
+.streak-cell strong { font-size: 1.15rem; }
 
 /* Shop */
 .balance-card { display: grid; gap: 10px; padding: 18px; border-radius: 22px; background: radial-gradient(circle at 90% 0%, rgba(245, 185, 66, .25), transparent 55%), var(--surface); border: 1px solid rgba(245, 185, 66, .3); }
