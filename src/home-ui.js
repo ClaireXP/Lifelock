@@ -65,22 +65,17 @@ export function mountHome(container, store, { goTo, openCheckIn }) {
     openPet();
   });
   const streakBanner = element("button", { type: "button", className: "streak-banner", onClick: () => goTo("stats") });
-  const me = element("button", { type: "button", className: "me-level", onClick: () => goTo("stats") });
+  const me = element("button", { type: "button", className: "me-level", "data-open": "stats", onClick: () => goTo("stats") });
   const stats = element("div", { className: "stat-row" });
   const milestone = element("p", { className: "muted tiny milestone-line" });
   const checkInRow = element("div");
   const today = element("section", { className: "group" });
   const partner = element("section", { className: "group" });
   const waiting = element("section", { className: "group" });
-  const entries = element("div", { className: "entry-row single" },
-    element("button", { type: "button", className: "entry-button", "data-open": "stats", onClick: () => goTo("stats") },
-      element("span", { className: "big-emoji", "aria-hidden": "true" }, "📊"),
-      element("span", { className: "grow" }, element("strong", {}, "Stats"), element("span", { className: "muted tiny" }, "Graphs & history")),
-      element("span", { className: "chevron", "aria-hidden": "true" }, "›")));
   const goals = goalsHomeCard(store, { openCheckIn, openWater: () => openWaterSheet(store), openSteps: () => openStepsSheet(store) });
   const rivalry = rivalryCard(store);
   const kudos = kudosCard(store);
-  const sections = { pet: hero, streak: streakBanner, stats, "stats-link": entries, checkin: checkInRow, kudos: kudos.node,
+  const sections = { pet: hero, streak: streakBanner, stats, checkin: checkInRow, kudos: kudos.node,
     goals: goals.node, today, rewards: waiting, partner, rivalry: rivalry.node };
   const arrange = () => container.replaceChildren(...homeOrder(store.user.id).map((id) => sections[id]));
   arrange();
@@ -167,20 +162,21 @@ export function mountHome(container, store, { goTo, openCheckIn }) {
         element("span", { className: "mood-face", "aria-hidden": "true" }, mood.face)),
       petHead,
       goalsList ? element("div", { className: "hero-foot" }, goalsList) : null);
-    const pfp = pets ? cardPet(pets) : null;
     const myName = store.myName() || "You";
     const best = Math.max(Number(state.streak) || 0, ...data.dayResults
       .filter((row) => row.user_id === user.id).map((row) => Number(row.streak) || 0));
-    me.setAttribute("aria-label", `${myName}: Level ${progress.level}, best streak ${best} days, ${Number(state.xp).toLocaleString()} total XP. ${progress.toNext.toLocaleString()} XP to level ${progress.level + 1}`);
+    me.setAttribute("aria-label", `${myName}: Level ${progress.level}, longest streak ${best} days, ${Number(state.xp).toLocaleString()} total XP. ${progress.toNext.toLocaleString()} XP to level ${progress.level + 1}. Open stats: graphs & history`);
     me.replaceChildren(
-      element("span", { className: `partner-avatar${pfp ? " pet-pfp" : ""}`, "aria-hidden": "true" },
-        pfp ? pfp.emoji : [...myName][0].toUpperCase()),
       element("span", { className: "grow me-level-text" },
         element("span", { className: "partner-name" }, myName),
         element("span", { className: "muted small partner-stats level-line" },
           `Level ${progress.level} · 🏆 Longest streak ${best} · ⭐ ${Number(state.xp).toLocaleString()} total XP`),
         progressBar(progress.fraction, "Progress to next level"),
-        element("span", { className: "muted tiny" }, `${progress.current.toLocaleString()} / ${progress.needed.toLocaleString()} XP to Level ${progress.level + 1}`)));
+        element("span", { className: "muted tiny" }, `${progress.current.toLocaleString()} / ${progress.needed.toLocaleString()} XP to Level ${progress.level + 1}`)),
+      element("span", { className: "me-stats-link", "aria-hidden": "true" },
+        element("span", { className: "big-emoji" }, "📊"),
+        element("strong", { className: "small" }, "Stats ›"),
+        element("span", { className: "muted tiny" }, "Graphs & history")));
     stats.replaceChildren(
       stat("🪙", Number(state.coins).toLocaleString(), "coins", () => goTo("shop")),
       stat("⭐", xpToday(data, user.id).toLocaleString(), "XP today", () => goTo("stats")),

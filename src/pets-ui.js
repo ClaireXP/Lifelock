@@ -386,7 +386,7 @@ export function questCard(store, { userId = store.user.id, compact = false, bare
     onClick: () => openSpecies(store, species.id, { userId }) },
   bare ? null : petAvatar(species, stage, { size: compact ? "sm" : "md" }),
   element("span", { className: "grow quest-text" },
-    element("strong", {}, label, levelChip(info.level), info.timed ? timedChip() : null),
+    element("strong", { className: "quest-name" }, label, levelChip(info.level), info.timed ? timedChip() : null),
     element("span", { className: "muted small quest-sub" }, info.stageLine),
     bar(fraction, `${label} progress to ${info.nextStage}`),
     compact ? null : element("span", { className: "muted tiny" }, info.goals.length

@@ -3,7 +3,6 @@ export const HOME_SECTIONS = [
   { id: "pet", label: "🐾 You & your pet" },
   { id: "streak", label: "🔥 Streak" },
   { id: "stats", label: "🪙 Coins, XP today & freezes" },
-  { id: "stats-link", label: "📊 Stats button" },
   { id: "checkin", label: "📝 Check-in" },
   { id: "kudos", label: "🎉 Kudos" },
   { id: "goals", label: "🎯 Goals" },

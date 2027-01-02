@@ -36,11 +36,12 @@ test("rivalry scores only count the current period for each member", () => {
   const week = rivalryScores(data, A, "week", "2024-03-13");
   assert.equal(week.xp, 30);
   assert.equal(week.tasks, 1);
-  assert.equal(week.water, 33, "8.5 of 8 cups caps at 100% for one of three days so far");
+  assert.equal(week.water, 50, "water goal hit on one of the two finished days this week");
   assert.equal(week.steps, 9000);
   assert.equal(week.pets, 1);
   assert.equal(week.goals, 4);
-  assert.deepEqual([week.sleep, week.screen], [1, 1], "sleep and screen count days each goal was hit");
+  assert.deepEqual([week.sleep, week.screen], [450, 90], "sleep and screen are average minutes per logged day");
+  assert.deepEqual(rivalryPoints({ screen: 90, sleep: null }, { screen: 120, sleep: 420 }), [1, 1], "less screen time wins; no sleep logged can't win");
   assert.equal(rivalryScores(data, A, "month", "2024-03-13").xp, 129);
   assert.equal(rivalryScores(data, B, "week", "2024-03-13").xp, 40);
 });
@@ -57,7 +58,7 @@ test("pets are tagged by their quest and timed quests are flagged", () => {
   assert.deepEqual(timedAhead(byId("chick"), 0), []);
 });
 
-test("rivalry water compares each person's share of their own goal, not raw cups", () => {
+test("rivalry water is the share of days each person hit their own goal; today counts only once hit", () => {
   const data = {
     ledger: [], completions: [], goals: { logs: [] }, pets: { owned: [] },
     water: { settings: [{ user_id: "small", goal_cups: 6 }], logs: [
@@ -69,7 +70,9 @@ test("rivalry water compares each person's share of their own goal, not raw cups
   };
   const big = rivalryScores(data, "big", "week", "2024-03-12");
   const small = rivalryScores(data, "small", "week", "2024-03-12");
-  assert.deepEqual([big.water, small.water], [79, 96]);
+  assert.deepEqual([big.water, small.water], [0, 100], "small hit 6/6 yesterday; today's unfinished 5.5/6 isn't counted yet");
+  data.water.logs.find((row) => row.user_id === "big" && row.local_date === "2024-03-12").cups = 12;
+  assert.equal(rivalryScores(data, "big", "week", "2024-03-12").water, 50, "once today's goal is hit, today counts");
   assert.deepEqual(rivalryPoints(small, big), [1, 0]);
 });
 

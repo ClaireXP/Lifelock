@@ -593,7 +593,7 @@ try {
   await rivalry.getByText("⚔️ Rivalry").waitFor();
   await rivalry.getByLabel(/^XP earned: you .*, Partner 50$/).waitFor();
   await rivalry.getByLabel(/^Pets hatched \(not scored\): you 1, Partner 1$/).waitFor();
-  await rivalry.getByLabel(/^Sleep goal hit: you \d+ days?, Partner \d+ days?$/).waitFor();
+  await rivalry.getByLabel(/^Avg sleep: you (—|\d+h( \d+m)?|\d+m), Partner (—|\d+h( \d+m)?|\d+m)$/).waitFor();
   await rivalry.getByLabel(/^Screen time goal: you (≤ \S.*|not set), Partner (≤ \S.*|not set)$/).waitFor();
   await rivalry.getByLabel(/^Steps goal: you ([\d,]+|not set), Partner ([\d,]+|not set)$/).waitFor();
   await rivalry.getByRole("button", { name: "Month", exact: true }).click();
@@ -760,7 +760,8 @@ try {
   const [meBox, headBox, goalsBox] = await Promise.all([".hero > .me-level", ".hero > .hero-section-head", ".hero .hero-goals"].map((selector) => homePanel.locator(selector).boundingBox()));
   assert.ok(meBox.y < headBox.y && headBox.y < goalsBox.y, "profile on top, then the pet section, like the partner card");
   const meLevel = homePanel.locator(".hero > .me-level");
-  assert.match(await meLevel.textContent(), /^🐱.+Level \d+ · 🏆 Longest streak \d+ · ⭐ [\d,]+ total XP/, "your name, level, longest streak and total XP sit above the coins");
+  assert.equal(await meLevel.locator(".partner-avatar").count(), 0, "no picture on your card; it is in the top right");
+  assert.match(await meLevel.textContent(), /^You.*Level \d+ · 🏆 Longest streak \d+ · ⭐ [\d,]+ total XP/, "your name, level, longest streak and total XP sit above the coins");
   assert.match(await homePanel.locator(".hero").evaluate((node) => node.nextElementSibling.className), /^streak-banner/, "the streak follows the merged card");
   if (process.env.LIFELOCK_SCREENSHOT_DIR) {
     await homePanel.locator(".hero").screenshot({ path: `${process.env.LIFELOCK_SCREENSHOT_DIR}/home-merged-card.png` });
