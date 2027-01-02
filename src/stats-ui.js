@@ -187,7 +187,7 @@ const CARDS = [
       type: "bar", format: fmtInt, series: [
         { key: "earned", label: "Earned", values: earned, color: ctx.accent },
         { key: "spent", label: "Spent", values: spent, color: "#ff7a85" }],
-      details: ["Coins come from finishing your day: 10 + your streak (max 40), plus a bonus every 7 days."] };
+      details: ["Coins come from finishing your day: 5 for 3/5 goals, 10 for 4/5, 15 for 5/5, plus streak milestones."] };
   } },
 ];
 

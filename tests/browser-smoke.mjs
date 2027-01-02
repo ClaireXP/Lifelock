@@ -585,6 +585,19 @@ try {
   await page.locator("#home-panel .hero .hero-goals").click();
   const petSheet = page.locator('dialog[aria-label="Pet"]');
   await petSheet.getByRole("heading", { name: "Cat" }).waitFor();
+  const note = petSheet.getByRole("region", { name: "A note from Cat" });
+  await note.waitFor();
+  const moodFace = (await page.locator("#home-panel .hero .mood-face").textContent()).trim();
+  assert.equal((await note.locator(".pet-note-face").textContent()).trim(), moodFace, "the note shows the same face as the Home pet");
+  assert.match(await note.textContent(), /means I'm \w+\./, "the note says what the face means");
+  assert.match(await note.locator(".pet-note-phrase").textContent(), /^“.+”$/, "the pet says one of its phrases");
+  await note.getByText("What do my faces mean?").click();
+  assert.equal(await note.locator(".mood-legend li").count(), 9);
+  assert.equal(await note.locator(".mood-legend li.current").count(), 1, "today's mood is highlighted in the legend");
+  await petSheet.getByRole("button", { name: "Close" }).click();
+  await petSheet.waitFor({ state: "detached" });
+  await page.locator("#home-panel .hero .mood-face").click();
+  await note.waitFor();
   await petSheet.getByRole("button", { name: "Close" }).click();
   await petSheet.waitFor({ state: "detached" });
   await shot("home-pets");
@@ -683,7 +696,7 @@ try {
   await shot("home");
   await page.getByText("🏁 Next streak milestone: 3 days (2 to go) · +15 XP, +10 coins").waitFor();
   await page.locator("#home-panel .streak-banner").getByLabel("Tasks: met today").waitFor();
-  assert.match(await page.locator("#home-panel .streak-banner").textContent(), /3\/5 \(\d+ XP\) · 4\/5 \(\d+ XP\) · 5\/5 \(\d+ XP\)/, "each tier shows its XP");
+  assert.match(await page.locator("#home-panel .streak-banner").textContent(), /3\/5 \+5 · 4\/5 \+10 · 5\/5 \+15/, "each tier shows its flat reward");
   await page.locator("#home-panel .streak-banner").getByLabel(/^Sleep: (met today|not met this morning)/).waitFor(); // this morning's check-in logged last night's sleep
   dayResults.push({ user_id: userId, local_date: today, outcome: "rewarded", streak: 3,
     snapshot: { tasks: [], milestone: { streak: 3, xp: 15, coins: 10 } } });

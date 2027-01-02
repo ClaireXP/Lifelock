@@ -1,4 +1,6 @@
 import { addDays } from "./health.js";
+import { milestoneAt } from "./milestones.js";
+import { tierReward } from "./streak-tiers.js";
 
 export function dateRange(endDate, days) {
   return Array.from({ length: days }, (_, index) => addDays(endDate, index - days + 1));
@@ -125,9 +127,7 @@ export function resolveLayout(saved, ids) {
   return [...unique, ...ids.filter((id) => !unique.some((item) => item.id === id)).map((id) => ({ id, visible: true }))];
 }
 
-// Prices are tuned against the daily reward: 10 coins + 1 per streak day (max 40), plus a
-// weekly streak bonus of 50 per week (max 300): ~1,250 coins in a first perfect month and
-// ~2,400 a month once the streak passes six weeks, so prices cost fewer days as streaks grow.
+// A perfect day pays 15 coins, plus any streak milestone reached along the way.
 export function perfectDaysToEarn(price, streak = 0) {
   let total = 0;
   let days = 0;
@@ -135,8 +135,7 @@ export function perfectDaysToEarn(price, streak = 0) {
   while (total < price && days < 3650) {
     current += 1;
     days += 1;
-    total += Math.min(10 + current, 40);
-    if (current % 7 === 0) total += Math.min(50 * (current / 7), 300);
+    total += tierReward(5) + (milestoneAt(current)?.coins ?? 0);
   }
   return days;
 }

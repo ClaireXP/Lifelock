@@ -991,6 +991,37 @@ async function main () {
   await asUser(C)
   await fails(`select public.set_picture(null)`, /not a member/)
   await owner()
+
+  const flatSql = fs.readFileSync(migration.replace('000000_lifelock_core', '000023_lifelock_flat_streak_rewards'), 'utf8')
+  await exec(flatSql)
+  await exec(flatSql)
+  await exec(`
+    update public.profiles set timezone='UTC', streak=6, xp=0, coins=0, freezes=0, next_settle_date=${T}-4 where id='${A}';
+    delete from public.ledger where user_id='${A}';
+    delete from public.day_results where user_id='${A}';
+    delete from public.health_logs where user_id='${A}';
+    delete from public.water_logs where user_id='${A}';
+    insert into public.water_logs(user_id,local_date,cups,goal_cups,confirmed) values
+      ('${A}',${T}-4,8,8,true),('${A}',${T}-3,8,8,true),('${A}',${T}-2,2,8,true);
+    insert into public.health_logs(user_id,local_date,steps,step_goal,sleep_minutes,screen_minutes) values
+      ('${A}',${T}-5,null,null,480,60),('${A}',${T}-4,6000,5000,480,60),('${A}',${T}-3,1000,5000,480,60),('${A}',${T}-2,1000,5000,480,60);
+    select lifelock_private.settle_user('${A}', 10);
+  `)
+  const flatDays = await rows(`select outcome, streak, xp_awarded::int as xp, coins_awarded::int as coins, snapshot
+    from public.day_results where user_id='${A}' and local_date between ${T}-4 and ${T}-2 order by local_date`)
+  assert.deepEqual(flatDays.map(r => [r.snapshot.hits, r.streak, r.xp, r.coins]), [[5, 7, 15, 15], [4, 8, 10, 10], [3, 9, 5, 5]],
+    'a streak day pays a flat 5/10/15 for 3/4/5 goals, with no 7-day bonus mixed in')
+  assert.equal((await one(`select count(*)::int as n from public.ledger where user_id='${A}' and kind='streak_milestone'`)).n, 0)
+  await exec(`
+    update public.profiles set streak=7, freezes=0 where id='${A}';
+    update public.day_results set outcome='pending', snapshot = snapshot || '{"tasks_met": false}'::jsonb
+      where user_id='${A}' and local_date=${T}-3;
+    select lifelock_private.score_user('${A}');
+  `)
+  const noTasks = await one(`select outcome, streak, xp_awarded::int as xp, snapshot from public.day_results
+    where user_id='${A}' and local_date=${T}-3`)
+  assert.deepEqual([noTasks.outcome, noTasks.streak, noTasks.xp, noTasks.snapshot.hits, noTasks.snapshot.criteria.tasks],
+    ['missed', 0, 0, 3, false], '3/5 without the tasks goal loses the streak')
   await db.close()
   console.log('core backend checks passed')
 }

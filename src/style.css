@@ -151,7 +151,18 @@ dialog.sheet::backdrop { background: rgba(0, 0, 0, .55); }
 .creature-stage::before { content: ""; position: absolute; inset: 8px; border-radius: 50%; background: rgba(var(--accent-rgb), .25); filter: blur(14px); animation: glow 3s ease-in-out infinite; }
 .creature { position: relative; font-size: 4.2rem; line-height: 1; animation: float 3s ease-in-out infinite; user-select: none; }
 .mood-face { position: absolute; right: -2px; bottom: 2px; font-size: 1.6rem; background: #151922; border-radius: 50%; width: 40px; height: 40px; display: grid; place-items: center; border: 2px solid rgba(var(--accent-rgb), .5); }
-.hero-info { display: grid; gap: 8px; min-width: 0; }
+.mood-face { cursor: pointer; }
+.pet-note { display: grid; gap: 8px; padding: 14px; margin-bottom: 14px; border-radius: 16px; background: rgba(var(--accent-rgb), .08); border: 1px solid rgba(var(--accent-rgb), .35); }
+.pet-note-head { display: flex; gap: 12px; align-items: center; }
+.pet-note-head > span:last-child { display: grid; gap: 2px; }
+.pet-note-face { font-size: 2rem; line-height: 1; flex: none; }
+.pet-note-feeling { font-size: 1.05rem; }
+.pet-note-why { margin: 0; }
+.pet-note-phrase { margin: 0; font-style: italic; }
+.pet-note p.muted { margin: 0; }
+.mood-legend { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 6px; }
+.mood-legend li { padding: 4px 8px; border-radius: 10px; }
+.mood-legend li.current { background: rgba(var(--accent-rgb), .18); }.hero-info { display: grid; gap: 8px; min-width: 0; }
 .hero > .speech, .hero > .hero-foot, .hero > .me-level, .hero > .hero-section-head { grid-column: 1 / -1; }
 .hero { row-gap: 12px; }
 .hero > .me-level { background: none; border: 0; border-radius: 0; padding: 0; }

@@ -1,11 +1,11 @@
 import { accentStyle } from "./accent.js";
-import { creatureMood, levelForXp, levelProgress } from "./creature.js";
+import { creatureMood, levelForXp, levelProgress, MOODS, petPhrase } from "./creature.js";
 import { goalsHomeCard } from "./goals-ui.js";
 import { kudosCard } from "./kudos-ui.js";
 import { addDays } from "./health.js";
 import { HOME_ORDER_EVENT, homeOrder } from "./home-order.js";
 import { nextMilestone, STREAK_MILESTONES, unseenMilestones } from "./milestones.js";
-import { openCompendium, openSpecies, petAvatar, petLabel, petState, petSubtitle, levelChip, questCard, questInfo, STAGES, timedChip } from "./pets-ui.js";
+import { openCompendium, openSpecies, petAvatar, petLabel, petState, petSubtitle, levelChip, questCard, questInfo, speciesTags, STAGES, timedChip } from "./pets-ui.js";
 import { rivalryCard } from "./rivalry-ui.js";
 import { CRITERIA, STREAK_NEEDS, streakDays, tierReward, todayCriteria } from "./streak-tiers.js";
 import { splitAgenda, todayAgenda } from "./task-model.js";
@@ -55,7 +55,25 @@ export function xpToday(data, userId) {
     row.user_id === userId && row.local_date === today ? total + Number(row.xp_delta || 0) : total, 0);
 }
 
+function petNote(mood, petName, phrase) {
+  return element("section", { className: "pet-note", "aria-label": `A note from ${petName}` },
+    element("div", { className: "pet-note-head" },
+      element("span", { className: "pet-note-face", "aria-hidden": "true" }, mood.face),
+      element("span", {},
+        element("span", { className: "muted tiny" }, `💌 A note from ${petName}`),
+        element("strong", { className: "pet-note-feeling" }, mood.message))),
+    element("p", { className: "small pet-note-why" }, mood.why),
+    element("p", { className: "small pet-note-phrase" }, `“${phrase}”`),
+    element("p", { className: "muted tiny" }, `The ${mood.face} on my picture means I'm ${mood.label.toLowerCase()}.`),
+    element("details", { className: "more" }, element("summary", { className: "small" }, "What do my faces mean?"),
+      element("ul", { className: "mood-legend small" }, ...MOODS.map((item) =>
+        element("li", { className: item.key === mood.key ? "current" : "" },
+          element("span", { "aria-hidden": "true" }, item.face), " ",
+          element("strong", {}, item.label), element("span", { className: "muted" }, ` · ${item.meaning}`))))));
+}
+
 export function mountHome(container, store, { goTo, openCheckIn }) {
+  let currentMood = null;
   let checkIn = null;
   const hero = element("section", { className: "hero" });
   // Anywhere on the pet card opens the pet's details, except the level/compendium footer.
@@ -125,7 +143,12 @@ export function mountHome(container, store, { goTo, openCheckIn }) {
     hero.className = `hero mood-${mood.key}`;
     const name = shown ? `${shown.label} (${STAGES[shown.stage]})` : "No egg yet";
     const favoriteRow = shown && !shown.hatching ? pets.favorite.row : null;
-    openPet = shown ? () => openSpecies(store, shown.species.id) : () => openCompendium(store);
+        currentMood = mood;
+    openPet = shown ? () => {
+      const phrase = petPhrase({ species: shown.species, tags: speciesTags(shown.species).map((tag) => tag.id), hour: new Date().getHours() });
+      openSpecies(store, shown.species.id, { note: () => petNote(currentMood, shown.label, phrase) });
+    }
+      : () => openCompendium(store);
     const petHead = info?.quest
       ? element("button", { type: "button", className: "hero-pet", "data-quest": info.species.id,
         onClick: () => openPet() },
@@ -156,7 +179,7 @@ export function mountHome(container, store, { goTo, openCheckIn }) {
           "aria-label": `Compendium, ${pets.hatched.length} of ${pets.species.length} hatched`, onClick: () => openCompendium(store) },
         `🐾 Compendium ${pets.hatched.length}/${pets.species.length} ›`) : null),
       element("div", { className: "creature-stage" },
-        element("button", { type: "button", className: "creature companion", "aria-label": `${name}, feeling ${mood.key}`,
+        element("button", { type: "button", className: "creature companion", "aria-label": `${name}, feeling ${mood.label.toLowerCase()}. Open its note`,
           onClick: () => openPet() },
         shown ? petAvatar(shown.species, shown.stage, { size: "hero", peek: false }) : "🥚"),
         element("span", { className: "mood-face", "aria-hidden": "true" }, mood.face)),
@@ -186,11 +209,12 @@ export function mountHome(container, store, { goTo, openCheckIn }) {
     const togo = next.streak - streak;
     const previous = [...STREAK_MILESTONES].reverse().find((item) => item.streak <= streak)?.streak ?? 0;
     milestone.textContent = `🏁 Next streak milestone: ${next.streak} days (${togo} to go) · +${next.xp} XP, +${next.coins} coins`;
-    const safe = live.met >= STREAK_NEEDS;
+    const safe = live.safe;
     const needsCheckIn = tiers.pending && !tiers.pending.checkedIn;
     const todayLine = needsCheckIn ? `📝 Check in to lock in yesterday (${tiers.pending.hits}/5 so far)`
       : safe ? `✓ ${live.met}/5 today. Your streak is safe!`
-        : `${live.met}/5 today · ${STREAK_NEEDS - live.met}+${live.met ? " more" : ""} to ${streak ? "keep it going" : "start one"}${state.freezes ? ` · ❄️ ${state.freezes} freeze${state.freezes === 1 ? "" : "s"} as backup` : ""}`;
+        : live.met >= STREAK_NEEDS ? `${live.met}/5 today · finish your ✅ tasks to ${streak ? "keep it going" : "start one"}`
+        : `${live.met}/5 today · ${STREAK_NEEDS - live.met}+${live.met ? " more" : ""}${live.tasksMet ? "" : " incl. ✅ tasks"} to ${streak ? "keep it going" : "start one"}${state.freezes ? ` · ❄️ ${state.freezes} freeze${state.freezes === 1 ? "" : "s"} as backup` : ""}`;
     const chips = element("span", { className: "criteria-chips" }, ...CRITERIA.map(({ id, icon, label }) => {
       const status = live.status[id];
       const run = Number(tiers.mini[id] || 0);
@@ -207,7 +231,7 @@ export function mountHome(container, store, { goTo, openCheckIn }) {
       element("span", { className: "streak-info" },
         element("span", { className: `small streak-today${safe ? " good" : ""}` }, todayLine),
         chips,
-        element("span", { className: "muted tiny" }, [3, 4, 5].map((hits) => `${hits}/5 (${tierReward(streak + 1, hits)} XP)`).join(" · ")),
+        element("span", { className: "muted tiny" }, [3, 4, 5].map((hits) => `${hits}/5 +${tierReward(hits)}`).join(" · ")),
         progressBar((streak - previous) / (next.streak - previous), "Progress to next streak milestone"),
         milestone));
     announceMilestones(data);

@@ -10,6 +10,11 @@ export const STREAK_MILESTONES = [
   { streak: 365, xp: 500, coins: 365 },
 ];
 
+export function milestoneAt(streak) {
+  return STREAK_MILESTONES.find((milestone) => milestone.streak === streak)
+    ?? (streak > 365 && streak % 100 === 0 ? { streak, xp: 300, coins: 200 } : null);
+}
+
 export function nextMilestone(streak) {
   const listed = STREAK_MILESTONES.find((milestone) => milestone.streak > streak);
   if (listed) return listed;

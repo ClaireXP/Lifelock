@@ -199,7 +199,8 @@ function tierBlock(kind, index, tier, { reached, current, showValues, species })
     criteriaList(tier.criteria || tier, species, { showValues: showValues && current, quest: true }));
 }
 
-export function openSpecies(store, speciesId, { userId = store.user.id } = {}) {
+// `note` optionally returns a node shown first (the Home pet's note about its mood).
+export function openSpecies(store, speciesId, { userId = store.user.id, note } = {}) {
   const sheet = createSheet("Pet");
   let busy = false;
   let draftName = null;
@@ -265,6 +266,7 @@ export function openSpecies(store, speciesId, { userId = store.user.id } = {}) {
       nameForm = element("div", { className: "inline-pair pet-name-form" }, nameInput, save);
     }
     sheet.body.replaceChildren(...[
+      note?.(),
       element("div", { className: "species-hero" },
         petAvatar(species, stage, { size: "xl", locked: !unlock?.met && stage === 0 }),
         element("div", {},

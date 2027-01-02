@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { creatureMood, levelForXp, levelProgress } from "../src/creature.js";
+import { creatureMood, levelForXp, levelProgress, MOODS, petPhrase, petPhrases } from "../src/creature.js";
 import {
   completionDetail, completionSeries, cumulative, dateRange, earnHint, liveDayTasks, logDateFor, longestStreak,
   percentOfGoal, perfectDaysToEarn, resolveLayout, streakSeries, sumByDate, weeklyDetail,
 } from "../src/stats.js";
 import { todayAgenda } from "../src/task-model.js";
-import { countHits, dayCriteria, tierReward, todayCriteria } from "../src/streak-tiers.js";
+import { countHits, dayCriteria, keepsStreak, tierReward, todayCriteria } from "../src/streak-tiers.js";
 import { HOME_SECTIONS, normalizeOrder } from "../src/home-order.js";
 
 test("levels match the database formula and report progress to the next level", () => {
@@ -34,15 +34,18 @@ test("creature mood follows the streak tier, the pending check-in and today's pr
   assert.equal(mood({ today: { met: 0 }, hour: 21 }), "worried");
   assert.equal(mood({ today: { met: 2 }, hour: 16 }), "watching");
   assert.equal(mood({ today: { met: 2 }, hour: 9 }), "happy");
+  const sad = creatureMood({ last: day("missed", 2), pending: null, today: { met: 1 }, hour: 10 });
+  assert.equal(sad.face, "🥺");
+  assert.match(sad.why, /only got 2\/5 goals last time/, "the note explains why the pet feels that way");
+  assert.equal(new Set(MOODS.map((item) => item.face)).size, MOODS.length, "each face means one mood");
 });
 
 test("tier rewards pay a third per goal past two, including milestone bonuses", () => {
-  assert.equal(tierReward(1, 2), 0);
-  assert.equal(tierReward(1, 3), 4);
-  assert.equal(tierReward(1, 4), 7);
-  assert.equal(tierReward(1, 5), 11);
-  assert.equal(tierReward(7, 5), 67);
-  assert.equal(tierReward(7, 3), 22);
+  assert.deepEqual([2, 3, 4, 5].map(tierReward), [0, 5, 10, 15]);
+  const all = { water: true, steps: true, sleep: true, screen: true, tasks: true };
+  assert.equal(keepsStreak({ ...all, steps: false, sleep: false }), true);
+  assert.equal(keepsStreak({ ...all, tasks: false }), false, "tasks must be one of the goals");
+  assert.equal(keepsStreak({ ...all, water: false, steps: false, sleep: false }), false);
 });
 
 test("today's criteria: water/steps/tasks count now, sleep and screen come from this morning's check-in", () => {
@@ -159,12 +162,12 @@ test("today's agenda lists my tasks that matter today", () => {
 });
 
 test("reward prices cost fewer perfect days as the streak grows", () => {
-  assert.equal(perfectDaysToEarn(100, 0), 7);
-  assert.equal(perfectDaysToEarn(300, 0), 14);
-  assert.equal(perfectDaysToEarn(300, 42), 7);
-  assert.equal(perfectDaysToEarn(2500, 42), 33);
+  assert.equal(perfectDaysToEarn(100, 0), 5, "15 a day plus the 3- and 5-day milestones");
+  assert.equal(perfectDaysToEarn(300, 0), 17);
+  assert.equal(perfectDaysToEarn(300, 42), 15, "the 50-day milestone adds 75");
+  assert.equal(perfectDaysToEarn(2500, 42), 152);
   assert.equal(earnHint(300, 0), "≈ 2 weeks of perfect days from your current streak.");
-  assert.equal(earnHint(100, 14), "≈ 4 perfect days from your current streak.");
+  assert.equal(earnHint(100, 14), "≈ 7 perfect days from your current streak.");
   assert.equal(earnHint(0, 0), "");
 });
 
@@ -174,4 +177,16 @@ test("a saved Home order keeps its choices and slots in sections it doesn't know
   const saved = normalizeOrder(["rivalry", "pet", "bogus", "pet"]);
   assert.equal(saved.length, all.length, "every section appears once");
   assert.deepEqual(saved.slice(0, 3), ["rivalry", "pet", "streak"], "missing sections follow the one before them by default");
+});
+
+test("the pet's phrase mixes staples, the time of day and its species", () => {
+  const species = { name: "Otter", blurb: "Holds hands so you don't drift." };
+  const morning = petPhrases({ species, tags: ["water"], hour: 8 });
+  const night = petPhrases({ species, tags: ["water"], hour: 23 });
+  assert.ok(morning.length >= 10);
+  assert.ok(morning.some((line) => /morning/i.test(line)) && !night.some((line) => /morning/i.test(line)));
+  assert.ok(morning.includes("Fun fact about me: holds hands so you don't drift."));
+  assert.ok(morning.some((line) => /water lover/.test(line)), "lines for what the species' quest trains");
+  assert.equal(petPhrase({ species, hour: 8 }, () => 0), petPhrases({ species, hour: 8 })[0]);
+  assert.equal(petPhrase({ species, hour: 8 }, () => 0.9999), petPhrases({ species, hour: 8 }).at(-1));
 });

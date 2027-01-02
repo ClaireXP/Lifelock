@@ -2,7 +2,7 @@ import { addDays } from "./health.js";
 import { todayAgenda } from "./task-model.js";
 
 // Mirrors lifelock_private.day_criteria / checked_in / score_user in
-// supabase/migrations/20260101000018_lifelock_streak_tiers.sql; the server is authoritative.
+// supabase/migrations/20260101000018_lifelock_streak_tiers.sql and 000023; the server is authoritative.
 export const CRITERIA = [
   { id: "water", icon: "💧", label: "Water" },
   { id: "steps", icon: "👟", label: "Steps" },
@@ -11,13 +11,11 @@ export const CRITERIA = [
   { id: "tasks", icon: "✅", label: "Tasks" },
 ];
 export const STREAK_NEEDS = 3;
-export const TIER_SHARE = { 3: "⅓", 4: "⅔", 5: "full" };
-
-export function tierReward(streak, hits) {
-  if (hits < STREAK_NEEDS) return 0;
-  let base = Math.min(10 + streak, 40);
-  if (streak % 7 === 0) base += Math.min(50 * (streak / 7), 300);
-  return Math.round(base * (hits - 2) / 3);
+// Tasks must be one of the goals hit for the day to keep the streak.
+export const keepsStreak = (criteria) => Boolean(criteria.tasks) && countHits(criteria) >= STREAK_NEEDS;
+// Mirrors score_user in 20260101000023_lifelock_flat_streak_rewards.sql: 5/10/15 XP and coins for 3/4/5 goals.
+export function tierReward(hits) {
+  return hits < STREAK_NEEDS ? 0 : (hits - 2) * 5;
 }
 
 function goalsFor(data, userId) {
@@ -72,7 +70,7 @@ export function todayCriteria(data, userId, today) {
   const logged = { sleep: night?.sleep_minutes != null, screen: night?.screen_minutes != null };
   const status = Object.fromEntries(CRITERIA.map(({ id }) =>
     [id, met[id] ? "met" : id in logged ? (logged[id] ? "missed" : "later") : "open"]));
-  return { status, met: countHits(met), tasksLeft: required.filter((item) => !item.done).length };
+  return { status, met: countHits(met), tasksMet: met.tasks, safe: keepsStreak(met), tasksLeft: required.filter((item) => !item.done).length };
 }
 
 // The latest day with a final score, plus yesterday if it's still waiting for its check-in.
@@ -85,6 +83,7 @@ export function streakDays(data, userId) {
   const pending = pendingRow ? {
     day: yesterday,
     hits: countHits(dayCriteria(data, userId, yesterday, pendingRow.snapshot?.tasks_met)),
+    tasksMet: Boolean(pendingRow.snapshot?.tasks_met),
     checkedIn: checkedIn(data, userId, yesterday),
   } : null;
   return { last, pending, mini: last?.snapshot?.mini || {} };
