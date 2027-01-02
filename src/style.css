@@ -319,7 +319,7 @@ input.switch:checked::after { transform: translateX(18px); }
 .legend { display: flex; gap: 14px; font-size: .8rem; color: var(--muted); }
 .legend { flex-wrap: wrap; gap: 6px 8px; }
 .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 6px; background: var(--swatch); }
-.legend i.faded { opacity: .4; }
+.view-switch { margin-bottom: 2px; }
 .legend-item { display: inline-flex; align-items: center; padding: 4px 9px; border: 1px solid var(--line); border-radius: 999px; background: transparent; color: var(--text); font: inherit; font-size: .78rem; cursor: pointer; }
 .legend-item.off { opacity: .4; text-decoration: line-through; }
 .streak-compare { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 10px; }

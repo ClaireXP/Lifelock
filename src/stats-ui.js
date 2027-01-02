@@ -16,6 +16,7 @@ import { formatCups } from "./water.js";
 const LAYOUT_KEY = "lifelock:stats-layout";
 const RANGE_KEY = "lifelock:stats-range";
 const HIDDEN_KEY = "lifelock:stats-hidden";
+const VIEW_KEY = "lifelock:stats-view";
 const hours = (minutes) => minutes == null ? null : Math.round(minutes / 6) / 10;
 const fmtHours = (value) => `${value}h`;
 const fmtInt = (value) => Math.round(value).toLocaleString();
@@ -34,8 +35,8 @@ function goalOf(ctx, metric, userId) {
   return goal ? Number(goal.daily_target) : null;
 }
 
-// Water, screen time, sleep and steps: actual values (lines, left axis) and % of goal (faded bars, right axis)
-// for both of you; tap a legend item to hide that line.
+// Water, screen time, sleep and steps: daily totals or % of goal (switchable) for both of you;
+// tap a legend item to hide that person.
 function goalCard(id, icon, title, format, note) {
   const metric = metricById(id);
   const timed = id === "screen" || id === "sleep";
@@ -59,13 +60,13 @@ function goalCard(id, icon, title, format, note) {
     const me = person(ctx.userId);
     const word = metric.atMost ? "limit" : "goal";
     const series = [
-      { key: "you", label: "You", values: me.values, color: metric.color },
-      { key: "you-pct", label: `You % of ${word}`, values: me.percents, color: metric.color, axis: "right", type: "bar", faded: true }];
+      { key: "you", label: "You", values: me.values, color: metric.color }];
+    const percentSeries = [{ key: "you", label: "You", values: me.percents, color: metric.color }];
     let partnerLine = null;
     if (ctx.partnerId) {
       const them = person(ctx.partnerId);
-      series.push({ key: "partner", label: ctx.partnerName, values: them.values, color: ctx.partnerColor },
-        { key: "partner-pct", label: `${ctx.partnerName} % of ${word}`, values: them.percents, color: ctx.partnerColor, axis: "right", type: "bar", faded: true });
+      series.push({ key: "partner", label: ctx.partnerName, values: them.values, color: ctx.partnerColor });
+      percentSeries.push({ key: "partner", label: ctx.partnerName, values: them.percents, color: ctx.partnerColor });
       const avg = summarize(them.values).average;
       const pct = summarize(them.percents).average;
       partnerLine = `${ctx.partnerName}: ${avg == null ? "no data" : `${average(avg)} avg`}${pct == null ? "" : ` · ${fmtPercent(pct)} of ${word}`}`
@@ -80,8 +81,9 @@ function goalCard(id, icon, title, format, note) {
     };
     return { headline: avg == null ? "No data yet" : `${average(avg)} avg${pct == null ? "" : ` · ${fmtPercent(pct)} of ${word}`}`,
       sub: me.goal == null ? "No goal yet — Settings → Goals" : `${word} hit ${me.hit} of ${plural(me.viable, "day")} · ${goalSentence(id, me.goal)}`,
-      spark: me.values, sparkType: "bar", type: "line", series, goal: scale(me.goal),
-      goalLabel: me.goal == null ? "" : `${word} ${format(scale(me.goal))}`, format, rightFormat: fmtPercent,
+      spark: me.values, sparkType: "bar", type: "bar", series, views: {
+        total: { label: "Total", series, goal: scale(me.goal), goalLabel: me.goal == null ? "" : `${word} ${format(scale(me.goal))}`, format },
+        percent: { label: `% of ${word}`, series: percentSeries, goal: 100, goalLabel: `100% = ${word}`, format: fmtPercent } },
       details: [partnerLine, periodLine("week", "This week"), periodLine("month", "This month"),
         timed ? "Each day shows the sleep and screen time logged at that morning's check-in." : null, note].filter(Boolean) };
   } };
@@ -125,20 +127,20 @@ const CARDS = [
     };
     const mine = detail(ctx.userId);
     const me = summary(mine);
-    const series = [
-      { key: "you-pct", label: "You %", values: mine.percent, color: ctx.accent, axis: "right", type: "bar", faded: true },
-      { key: "you", label: "You tasks", values: mine.done, color: ctx.accent }];
+    const series = [{ key: "you", label: "You", values: mine.done, color: ctx.accent }];
+    const percentSeries = [{ key: "you", label: "You", values: mine.percent, color: ctx.accent }];
     let partnerLine = null;
     if (ctx.partnerId) {
       const theirs = detail(ctx.partnerId);
       const them = summary(theirs);
-      series.push({ key: "partner-pct", label: `${ctx.partnerName} %`, values: theirs.percent, color: ctx.partnerColor, axis: "right", type: "bar", faded: true },
-        { key: "partner", label: `${ctx.partnerName} tasks`, values: theirs.done, color: ctx.partnerColor });
+      series.push({ key: "partner", label: ctx.partnerName, values: theirs.done, color: ctx.partnerColor });
+      percentSeries.push({ key: "partner", label: ctx.partnerName, values: theirs.percent, color: ctx.partnerColor });
       partnerLine = `${ctx.partnerName}: ${them.average == null ? "no data" : `${fmtPercent(them.average)} avg`} · ${plural(them.done, "task")} done · ${plural(them.perfect, "perfect day")}`;
     }
     return { headline: me.average == null ? "No data yet" : `${fmtPercent(me.average)} avg · ${plural(me.done, "task")}`,
-      sub: partnerLine || plural(me.perfect, "perfect day"), spark: mine.percent, sparkType: "bar", type: "line",
-      series, format: fmtInt, rightFormat: fmtPercent,
+      sub: partnerLine || plural(me.perfect, "perfect day"), spark: mine.percent, sparkType: "bar", type: "bar", series, views: {
+        total: { label: "Tasks done", series, format: fmtInt },
+        percent: { label: "% done", series: percentSeries, goal: 100, goalLabel: "all done", format: fmtPercent } },
       details: [`You: ${plural(me.perfect, "perfect day")}`, "Counts daily tasks and one-time tasks due that day, including today so far. Voided tasks are skipped."] };
   } },
   { id: "goals", icon: "🎯", title: "Goals hit per day", build(ctx) {
@@ -190,6 +192,8 @@ export function mountStats(container, store, isVisible) {
   let range = Number(localStorage.getItem(RANGE_KEY)) || 30;
   const expanded = new Set();
   const hidden = loadHidden();
+  let views = {};
+  try { views = JSON.parse(localStorage.getItem(VIEW_KEY)) || {}; } catch { views = {}; }
   const ranges = element("div", { className: "segmented" });
   const cards = element("div", { className: "stat-cards" });
   container.replaceChildren(
@@ -222,8 +226,21 @@ export function mountStats(container, store, isVisible) {
       if (expanded.has(definition.id)) expanded.delete(definition.id); else expanded.add(definition.id);
       render();
     });
-    const shown = info.series.filter((item) => !hidden.has(`${definition.id}:${item.key}`));
-    const legend = info.series.length > 1 ? element("div", { className: "legend" }, ...info.series.map((item) => {
+    const viewIds = info.views ? Object.keys(info.views) : [];
+    const viewId = viewIds.includes(views[definition.id]) ? views[definition.id] : viewIds[0];
+    const view = info.views ? { ...info, ...info.views[viewId] } : info;
+    const switcher = viewIds.length ? element("div", { className: "segmented view-switch", role: "group", "aria-label": `${definition.title} view` },
+      ...viewIds.map((id) => {
+        const choice = button(info.views[id].label, () => {
+          views[definition.id] = id;
+          localStorage.setItem(VIEW_KEY, JSON.stringify(views));
+          render();
+        }, "segment");
+        choice.setAttribute("aria-pressed", String(id === viewId));
+        return choice;
+      })) : null;
+    const shown = view.series.filter((item) => !hidden.has(`${definition.id}:${item.key}`));
+    const legend = view.series.length > 1 ? element("div", { className: "legend" }, ...view.series.map((item) => {
       const id = `${definition.id}:${item.key}`;
       const visible = !hidden.has(id);
       return element("button", { type: "button", className: `legend-item${visible ? "" : " off"}`, "aria-pressed": String(visible),
@@ -231,13 +248,13 @@ export function mountStats(container, store, isVisible) {
           if (hidden.has(id)) hidden.delete(id); else hidden.add(id);
           localStorage.setItem(HIDDEN_KEY, JSON.stringify([...hidden]));
           render();
-        } }, element("i", { className: item.faded ? "faded" : "", style: `--swatch:${item.color}` }), item.label);
+        } }, element("i", { style: `--swatch:${item.color}` }), item.label);
     })) : null;
     const detail = open ? element("div", { className: "stat-detail" },
+      switcher,
       info.body || (shown.length
-        ? chart({ dates: ctx.dates, series: shown, type: info.type, goal: info.goal, goalLabel: info.goalLabel,
-          format: info.format, rightFormat: info.rightFormat })
-        : element("p", { className: "empty" }, "All lines are hidden. Tap one below to show it.")),
+        ? chart({ dates: ctx.dates, series: shown, type: view.type, goal: view.goal, goalLabel: view.goalLabel, format: view.format })
+        : element("p", { className: "empty" }, "Everyone is hidden. Tap a name below to show them.")),
       info.body ? null : legend,
       ...(info.details || []).map((line) => element("p", { className: "muted small" }, line)),
       definition.health ? element("p", { className: "muted tiny" }, "You and your partner can see each other's check-ins.") : null) : null;

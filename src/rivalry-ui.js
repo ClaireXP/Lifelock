@@ -16,15 +16,18 @@ export function currentGoal(data, userId, metric) {
   return cups != null ? Number(cups) : null;
 }
 
-// Share of days the goal was hit so far this period. Today only counts once it's hit,
-// so an unfinished day doesn't drag the percentage down.
-export function goalDaysPercent(rows, metric, range, today, fallbackGoal = null) {
-  const hit = (row) => dayHit(metric, metric === "water" && row.goal_cups == null ? { ...row, goal_cups: fallbackGoal } : row);
-  const hitDates = new Set(rows.filter((row) => row.local_date < range.end && row.local_date <= today && hit(row)).map((row) => row.local_date));
-  let days = 0;
-  for (let day = range.start; day < range.end && day < today; day = addDays(day, 1)) days += 1;
-  if (hitDates.has(today)) days += 1;
-  return days ? Math.round((hitDates.size / days) * 100) : 0;
+// Average % of the daily water goal (each day capped at 100%) over the eligible days so far this period:
+// every earlier day (unlogged = 0%) plus today once it's hit, so an unfinished day doesn't drag it down.
+export function averageGoalPercent(rows, range, today, fallbackGoal = null) {
+  const percentOn = (day) => {
+    const row = rows.find((entry) => entry.local_date === day);
+    const goal = Number(row?.goal_cups ?? fallbackGoal);
+    return row && goal > 0 ? Math.min(100, (100 * Number(row.cups || 0)) / goal) : 0;
+  };
+  const percents = [];
+  for (let day = range.start; day < range.end && day < today; day = addDays(day, 1)) percents.push(percentOn(day));
+  if (today >= range.start && today < range.end && percentOn(today) >= 100) percents.push(100);
+  return percents.length ? Math.round(percents.reduce((a, b) => a + b, 0) / percents.length) : 0;
 }
 // Average minutes per logged day so far; null when nothing was logged.
 export function averageMinutes(rows, column, today) {
@@ -46,7 +49,7 @@ export function rivalryScores(data, userId, period, today) {
     xp: sum(mine(data.ledger), (row) => row.xp_delta),
     goals: goalsHit,
     tasks: mine(data.completions).filter((row) => row.completed !== false).length,
-    water: goalDaysPercent(water, "water", range, today, currentGoal(data, userId, "water") ?? 8),
+    water: averageGoalPercent(water, range, today, currentGoal(data, userId, "water") ?? 8),
     steps: sum(health, (row) => row.steps),
     sleep: averageMinutes(health, "sleep_minutes", today),
     screen: averageMinutes(health, "screen_minutes", today),
@@ -58,7 +61,7 @@ const CATEGORIES = [
   { id: "xp", icon: "⭐", label: "XP earned", format: (n) => n.toLocaleString() },
   { id: "goals", icon: "🎯", label: "Goals hit", format: (n) => n.toLocaleString() },
   { id: "tasks", icon: "✅", label: "Tasks done", format: (n) => n.toLocaleString() },
-  { id: "water", icon: "💧", label: "Water goal days", format: (n) => `${n}%` },
+  { id: "water", icon: "💧", label: "Avg water goal", format: (n) => `${n}%` },
   { id: "steps", icon: "👟", label: "Steps", format: (n) => n.toLocaleString() },
   { id: "sleep", icon: "😴", label: "Avg sleep", format: (n) => n == null ? "—" : formatMetric("sleep", n) },
   { id: "screen", icon: "📱", label: "Avg screen time", format: (n) => n == null ? "—" : formatMetric("screen", n), lowerWins: true },

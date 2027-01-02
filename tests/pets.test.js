@@ -36,7 +36,7 @@ test("rivalry scores only count the current period for each member", () => {
   const week = rivalryScores(data, A, "week", "2024-03-13");
   assert.equal(week.xp, 30);
   assert.equal(week.tasks, 1);
-  assert.equal(week.water, 50, "water goal hit on one of the two finished days this week");
+  assert.equal(week.water, 50, "0% on unlogged Monday, 100% (capped) on Tuesday");
   assert.equal(week.steps, 9000);
   assert.equal(week.pets, 1);
   assert.equal(week.goals, 4);
@@ -58,7 +58,7 @@ test("pets are tagged by their quest and timed quests are flagged", () => {
   assert.deepEqual(timedAhead(byId("chick"), 0), []);
 });
 
-test("rivalry water is the share of days each person hit their own goal; today counts only once hit", () => {
+test("rivalry water is the average % of each person's own goal; today counts only once hit", () => {
   const data = {
     ledger: [], completions: [], goals: { logs: [] }, pets: { owned: [] },
     water: { settings: [{ user_id: "small", goal_cups: 6 }], logs: [
@@ -70,9 +70,9 @@ test("rivalry water is the share of days each person hit their own goal; today c
   };
   const big = rivalryScores(data, "big", "week", "2024-03-12");
   const small = rivalryScores(data, "small", "week", "2024-03-12");
-  assert.deepEqual([big.water, small.water], [0, 100], "small hit 6/6 yesterday; today's unfinished 5.5/6 isn't counted yet");
+  assert.deepEqual([big.water, small.water], [83, 100], "big drank 10/12 yesterday; today's unfinished days aren't counted yet");
   data.water.logs.find((row) => row.user_id === "big" && row.local_date === "2024-03-12").cups = 12;
-  assert.equal(rivalryScores(data, "big", "week", "2024-03-12").water, 50, "once today's goal is hit, today counts");
+  assert.equal(rivalryScores(data, "big", "week", "2024-03-12").water, 92, "once today's goal is hit, today counts as 100%");
   assert.deepEqual(rivalryPoints(small, big), [1, 0]);
 });
 
