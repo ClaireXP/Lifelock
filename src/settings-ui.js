@@ -5,67 +5,182 @@ import { calendarSettingsCard } from "./calendar-settings-ui.js";
 import { goalSettingsCard } from "./goals-ui.js";
 import { waterSettingsCard } from "./water-ui.js";
 import { namesCard } from "./names-ui.js";
-import { clockLabel, clockValueToLead, leadToClockValue } from "./task-model.js";
+import { clockValueToLead, leadToClockValue } from "./task-model.js";
+import { isBirthday } from "./planner.js";
+
+// Presets (minutes before) for each reminder type; stored values that aren't presets are shown too.
+const TIMED_OPTIONS = [0, 5, 10, 15, 30, 60, 120, 1440];
+const EVENT_OPTIONS = [0, 5, 15, 30, 60, 120, 1440, 2880, 10080];
+const BIRTHDAY_OPTIONS = [0, 1440, 2880, 4320, 10080, 20160, 40320];
+const DEFAULT_BIRTHDAY_LEADS = [10080, 0];
+
+export function leadLabel(minutes, { birthday = false } = {}) {
+  if (minutes === 0) return birthday ? "Day of (9 AM)" : "At the time";
+  const unit = (value, word) => `${value} ${word}${value === 1 ? "" : "s"}`;
+  if (minutes % 10080 === 0) return `${unit(minutes / 10080, "week")} before`;
+  if (minutes % 1440 === 0) return `${unit(minutes / 1440, "day")} before`;
+  if (minutes % 60 === 0) return `${minutes / 60} hr before`;
+  return `${minutes} min before`;
+}
+
+function leadPicker(name, options, labelOptions) {
+  const box = element("div", { className: "chips lead-picker", role: "group", "aria-label": name });
+  return {
+    element: box,
+    set(values) {
+      const all = [...new Set([...options, ...values])].sort((x, y) => x - y);
+      box.replaceChildren(...all.map((minutes) => {
+        const input = element("input", { type: "checkbox", value: String(minutes), "aria-label": `${name}: ${leadLabel(minutes, labelOptions)}` });
+        input.checked = values.includes(minutes);
+        return element("label", { className: "chip-toggle" }, input, element("span", {}, leadLabel(minutes, labelOptions)));
+      }));
+    },
+    values: () => [...box.querySelectorAll("input:checked")].map((input) => Number(input.value)),
+    set disabled(value) { box.querySelectorAll("input").forEach((input) => { input.disabled = value; }); },
+  };
+}
+
+// Untimed tasks are due at 11:59 PM, so each reminder is a time of day on the due date.
+function timeList() {
+  const rows = element("div", { className: "time-list" });
+  const add = element("button", { type: "button", className: "button secondary small" }, "+ Add a time");
+  const relabel = () => [...rows.children].forEach((row, index) => {
+    const input = row.querySelector("input");
+    if (input) input.setAttribute("aria-label", index ? `Reminder time ${index + 1} for tasks without a time` : "Reminder time for tasks without a time");
+    add.hidden = rows.children.length >= 8;
+  });
+  function addRow(lead) {
+    const clock = leadToClockValue(lead);
+    const remove = element("button", { type: "button", className: "icon-button", "aria-label": "Remove this reminder time" }, "✕");
+    // Leads that aren't a time on the due day (e.g. 2 days before) are kept as-is.
+    const row = clock
+      ? element("div", { className: "time-row" }, element("input", { type: "time", step: 300, value: clock }), remove)
+      : element("div", { className: "time-row", "data-lead": String(lead) },
+        element("span", { className: "muted small" }, `${leadLabel(lead)} the end of the day`), remove);
+    remove.addEventListener("click", () => { row.remove(); relabel(); });
+    rows.append(row);
+    relabel();
+  }
+  add.addEventListener("click", () => { addRow(240); rows.lastElementChild.querySelector("input")?.focus(); });
+  return {
+    element: element("div", { className: "stack" }, rows, add),
+    set(leads) { rows.replaceChildren(); leads.forEach(addRow); relabel(); },
+    values: () => [...rows.children].map((row) => row.dataset.lead != null ? Number(row.dataset.lead)
+      : clockValueToLead(row.querySelector("input").value)).filter((lead) => lead != null),
+    set disabled(value) { rows.querySelectorAll("input, button").forEach((input) => { input.disabled = value; }); add.disabled = value; },
+  };
+}
+
+const leadsOf = (preferences, key, single, fallback) =>
+  preferences[key]?.length ? [...preferences[key]] : preferences[single] != null ? [preferences[single]] : fallback;
+
+// A list of times of day ("HH:MM") for water and steps nudges.
+function clockTimes(name) {
+  const rows = element("div", { className: "time-list" });
+  const add = element("button", { type: "button", className: "button secondary small", "aria-label": `Add a ${name.toLowerCase()} time` }, "+ Add a time");
+  const relabel = () => {
+    [...rows.children].forEach((row, index) => row.querySelector("input").setAttribute("aria-label", `${name} time ${index + 1}`));
+    add.hidden = rows.children.length >= 12;
+  };
+  function addRow(value) {
+    const remove = element("button", { type: "button", className: "icon-button", "aria-label": `Remove this ${name.toLowerCase()} time` }, "✕");
+    const row = element("div", { className: "time-row" }, element("input", { type: "time", step: 300, value }), remove);
+    remove.addEventListener("click", () => { row.remove(); relabel(); });
+    rows.append(row);
+    relabel();
+  }
+  add.addEventListener("click", () => { addRow("12:00"); rows.lastElementChild.querySelector("input").focus(); });
+  return {
+    element: element("div", { className: "stack" }, rows, add),
+    set(times) { rows.replaceChildren(); times.forEach((time) => addRow(String(time).slice(0, 5))); relabel(); },
+    values: () => [...rows.querySelectorAll("input")].map((input) => input.value).filter(Boolean),
+    set disabled(value) { rows.querySelectorAll("input, button").forEach((input) => { input.disabled = value; }); add.disabled = value; },
+  };
+}
 
 export function mountSettings(container, store, calendarSync) {
   const { supabase, user, notify } = store;
   let disposed = false;
   let preferences = { user_id: user.id, enabled: false, task_lead_minutes: 60, timed_task_lead_minutes: 30, calendar_lead_minutes: 15 };
   const notificationEnabled = element("input", { type: "checkbox" });
-  const taskAt = element("input", { type: "time", step: 300, value: "23:00", "aria-label": "Reminder time for tasks without a time" });
-  const taskAtHint = element("span", { className: "muted small" });
-  const timedLead = element("input", { type: "number", min: 0, max: 10080, step: 1, value: 30 });
-  const calendarLead = element("input", { type: "number", min: 0, max: 10080, step: 1, value: 15 });
+  const taskTimes = timeList();
+  const timedLeads = leadPicker("Tasks with a time", TIMED_OPTIONS);
+  const calendarLeads = leadPicker("Calendar events", EVENT_OPTIONS);
+  const birthdayLeads = leadPicker("Birthdays", BIRTHDAY_OPTIONS, { birthday: true });
+  const birthdayFound = element("p", { className: "muted small" });
   const notificationStatus = element("p", { className: "muted small", role: "status" }, "Loading notification settings…");
-  // One switch per reminder type; each type keeps its own timing.
+  // One switch per reminder type; each type can have several reminders.
   const TYPES = [
-    { key: "task_enabled", label: "Tasks without a time", field: "Remind me at", input: taskAt, hint: taskAtHint },
-    { key: "timed_task_enabled", label: "Tasks with a time", field: "Minutes before", input: timedLead },
-    { key: "calendar_enabled", label: "Calendar events", field: "Minutes before", input: calendarLead },
+    { key: "task_enabled", leadsKey: "task_leads", single: "task_lead_minutes", label: "Tasks without a time",
+      field: "Remind me at (they're due at 11:59 PM)", picker: taskTimes, fallback: [60] },
+    { key: "timed_task_enabled", leadsKey: "timed_task_leads", single: "timed_task_lead_minutes", label: "Tasks with a time",
+      field: "Remind me", picker: timedLeads, fallback: [30] },
+    { key: "calendar_enabled", leadsKey: "calendar_leads", single: "calendar_lead_minutes", label: "Calendar events",
+      field: "Remind me", picker: calendarLeads, fallback: [15] },
+    { key: "birthday_enabled", leadsKey: "birthday_leads", label: "🎂 Birthdays", picker: birthdayLeads, fallback: DEFAULT_BIRTHDAY_LEADS,
+      field: "Remind me (events with \"birthday\" or \"bday\" in the name, or from Google's Birthdays calendar)", hint: birthdayFound },
+    { key: "water_enabled", leadsKey: "water_times", habit: true, label: "💧 Drink water", picker: clockTimes("Water"),
+      fallback: ["10:00", "13:00", "16:00", "19:00"], field: "Nudge me at (skipped once you hit today's water goal)" },
+    { key: "steps_enabled", leadsKey: "steps_times", habit: true, label: "👟 Take steps", picker: clockTimes("Steps"),
+      fallback: ["12:00", "17:00", "20:00"], field: "Nudge me at (skipped once you hit today's step goal)" },
   ];
   const typeToggles = new Map(TYPES.map((type) => {
-    const toggle = element("input", { type: "checkbox", className: "switch", role: "switch", "aria-label": `${type.label} reminders` });
-    toggle.checked = true;
-    toggle.addEventListener("change", () => { type.input.disabled = !toggle.checked; });
-    if (!type.input.hasAttribute("aria-label")) type.input.setAttribute("aria-label", `${type.label}: minutes before`);
+    const toggle = element("input", { type: "checkbox", className: "switch", role: "switch", "aria-label": `${type.label.replace(/^[^\p{L}]+/u, "")} reminders` });
+    toggle.checked = !type.habit;
+    toggle.addEventListener("change", () => { type.picker.disabled = !toggle.checked; });
     return [type.key, toggle];
   }));
   const typeRows = TYPES.map((type) => element("div", { className: "notify-type" },
     element("label", { className: "notify-type-head" }, element("strong", {}, type.label), typeToggles.get(type.key)),
-    element("label", { className: "muted small" }, type.field, type.input),
+    element("span", { className: "muted small" }, type.field),
+    type.picker.element,
     type.hint || null));
-  const missingTypeColumn = (error) => /(task|timed_task|calendar)_enabled/.test(error?.message || "");
-
-  function showTaskAt() {
-    const lead = preferences.task_lead_minutes;
-    taskAt.value = leadToClockValue(lead);
-    taskAtHint.textContent = taskAt.value ? `Due at 11:59 PM, so you'll be reminded at ${clockLabel(taskAt.value)}.`
-      : `Currently ${lead} minutes before the end of the day. Pick a time to change it.`;
+  const newColumn = /(task|timed_task|calendar|birthday|water|steps)_(enabled|leads|times)/;
+  function showBirthdaysFound() {
+    const names = new Set((calendarSync?.state?.events || []).filter(isBirthday).map((event) => event.title.trim().toLowerCase()));
+    birthdayFound.textContent = names.size
+      ? `Found ${names.size} birthday${names.size === 1 ? "" : "s"} in your synced calendars.`
+      : "No birthdays found in your synced calendars yet.";
+  }
+  function showPreferences() {
+    for (const type of TYPES) {
+      type.picker.set(type.habit ? preferences[type.leadsKey] ?? type.fallback : leadsOf(preferences, type.leadsKey, type.single, type.fallback));
+      typeToggles.get(type.key).checked = preferences[type.key] ?? !type.habit;
+      type.picker.disabled = !typeToggles.get(type.key).checked;
+    }
   }
   async function savePreferences(enabled = notificationEnabled.checked) {
-    // A blank clock keeps a stored lead that can't be shown as a time of day (e.g. 2 days before).
-    const taskMinutes = taskAt.value ? clockValueToLead(taskAt.value) : preferences.task_lead_minutes;
-    const timedMinutes = Number(timedLead.value);
-    const calendarMinutes = Number(calendarLead.value);
-    const valid = (minutes) => Number.isInteger(minutes) && minutes >= 0 && minutes <= 10080;
-    if (!timedLead.value || !calendarLead.value || !valid(taskMinutes) || !valid(timedMinutes) || !valid(calendarMinutes)) {
-      throw new Error("Pick a reminder time, and use whole minutes between 0 and 10080.");
-    }
-    const next = { user_id: user.id, enabled, task_lead_minutes: taskMinutes, timed_task_lead_minutes: timedMinutes,
-      calendar_lead_minutes: calendarMinutes };
-    for (const type of TYPES) next[type.key] = typeToggles.get(type.key).checked;
-    let { error } = await supabase.from("push_preferences").upsert(next);
-    // Databases without the per-type columns (push schema not rerun yet) still save times when every type is on.
-    if (error && missingTypeColumn(error)) {
-      if (TYPES.some((type) => !next[type.key])) {
-        throw new Error("Turning off one type needs the notification database update: rerun supabase/push/schema.sql in Supabase.");
+    const next = { user_id: user.id, enabled };
+    for (const type of TYPES) {
+      const on = typeToggles.get(type.key).checked;
+      if (type.habit) {
+        const times = [...new Set(type.picker.values())].sort();
+        if (on && !times.length) throw new Error(`Add at least one time for ${type.label}, or switch it off.`);
+        next[type.key] = on;
+        next[type.leadsKey] = times.length ? times : preferences[type.leadsKey] ?? type.fallback;
+        continue;
       }
-      for (const type of TYPES) delete next[type.key];
+      const leads = [...new Set(type.picker.values())].sort((x, y) => y - x);
+      if (leads.some((lead) => !Number.isInteger(lead) || lead < 0)) throw new Error(`Check the reminder times for ${type.label}.`);
+      if (on && !leads.length) throw new Error(`Pick at least one reminder for ${type.label}, or switch it off.`);
+      next[type.key] = on;
+      next[type.leadsKey] = leads.length ? leads : leadsOf(preferences, type.leadsKey, type.single, type.fallback);
+      if (type.single) next[type.single] = Math.min(...next[type.leadsKey]);
+    }
+    let { error } = await supabase.from("push_preferences").upsert(next);
+    // Databases without the newer columns (push schema not rerun yet) still save one time per type when every type is on.
+    if (error && newColumn.test(error.message || "")) {
+      const simple = TYPES.every((type) => type.habit ? !next[type.key] : next[type.key] && (type.single ? next[type.leadsKey].length === 1
+        : String(next[type.leadsKey]) === String(DEFAULT_BIRTHDAY_LEADS)));
+      if (!simple) {
+        throw new Error("Several reminders, birthdays, water/step nudges and turning types off need the notification database update: rerun supabase/push/schema.sql in Supabase.");
+      }
+      for (const type of TYPES) { delete next[type.key]; delete next[type.leadsKey]; }
       ({ error } = await supabase.from("push_preferences").upsert(next));
     }
     if (error) throw error;
-    preferences = next;
-    showTaskAt();
+    preferences = { ...preferences, ...next };
+    showPreferences();
     notificationEnabled.checked = enabled;
     notificationStatus.textContent = enabled ? "Reminders are enabled for your account." : "Reminders are disabled for your account.";
   }
@@ -124,7 +239,7 @@ export function mountSettings(container, store, calendarSync) {
           notify(await sendTestNotification(supabase));
         } catch (error) { notify(errorMessage(error), true); }
       }, "button secondary")),
-    element("details", { className: "more" }, element("summary", {}, "Notification types & times"),
+    element("details", { className: "more", ontoggle: showBirthdaysFound }, element("summary", {}, "Notification types & times"),
       element("div", { className: "stack" },
         element("label", { className: "checkbox-label" }, notificationEnabled, "Enable reminders for my account"),
         ...typeRows,
@@ -134,6 +249,7 @@ export function mountSettings(container, store, calendarSync) {
           catch (error) { notify(errorMessage(error), true); }
         }))));
   const swatches = element("div", { className: "swatches" });
+  showPreferences();
   const custom = element("input", { type: "color", value: currentAccent(), "aria-label": "Custom accent color" });
   function drawSwatches() {
     const active = currentAccent();
@@ -180,13 +296,7 @@ export function mountSettings(container, store, calendarSync) {
     }
     preferences = data || preferences;
     notificationEnabled.checked = preferences.enabled;
-    timedLead.value = String(preferences.timed_task_lead_minutes ?? 30);
-    for (const type of TYPES) {
-      typeToggles.get(type.key).checked = preferences[type.key] ?? true;
-      type.input.disabled = !typeToggles.get(type.key).checked;
-    }
-    showTaskAt();
-    calendarLead.value = String(preferences.calendar_lead_minutes);
+    showPreferences();
     notificationStatus.textContent = preferences.enabled ? "Reminders are enabled for your account." : "Reminders are disabled for your account.";
   });
   return () => { disposed = true; calendars.dispose(); goals.dispose(); water.dispose(); names.dispose(); };

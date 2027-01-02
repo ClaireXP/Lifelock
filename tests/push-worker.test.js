@@ -36,6 +36,37 @@ test("push notification preserves the project site scope", async () => {
   assert.equal(shown[0].options.data.url, "https://example.github.io/lifelock/");
 });
 
+test("reminders describe what is coming and when, and later reminders still alert", async () => {
+  const { handlers, shown } = await worker();
+  const day = (offset, hour, minute = 0) => {
+    const date = new Date();
+    return new Date(date.getFullYear(), date.getMonth(), date.getDate() + offset, hour, minute).toISOString();
+  };
+  for (const payload of [
+    { type: "reminder", kind: "birthday", title: "Alex", itemKey: "r:cal:1", occursAt: day(7, 9) },
+    { type: "reminder", kind: "birthday", title: "Alex", itemKey: "r:cal:1", occursAt: day(1, 9) },
+    { type: "reminder", kind: "calendar", title: "Sam's bday", occursAt: day(0, 9) },
+    { type: "reminder", kind: "all_day_event", title: "Trip", occursAt: day(1, 9) },
+    { type: "reminder", kind: "task", title: "Dishes", occursAt: day(0, 23, 59) },
+    { type: "test", title: "Lifelock test notification" },
+    { type: "reminder", kind: "water", title: "💧 3 of 8 cups so far", itemKey: "r:habit:water", occursAt: day(0, 10) },
+  ]) {
+    let pending;
+    handlers.push({ data: { json: () => payload }, waitUntil(promise) { pending = promise; } });
+    await pending;
+  }
+  assert.match(shown[0].options.body, /^🎂 Birthday in 7 days \(/);
+  assert.equal(shown[1].options.body, "🎂 Birthday tomorrow!");
+  assert.equal(shown[1].options.renotify, true);
+  assert.equal(shown[2].options.body, "🎂 It's their birthday today! 🎉");
+  assert.equal(shown[3].options.body, "📅 Tomorrow · all day");
+  assert.equal(shown[4].options.body, "✅ Due today. Tap to check it off.");
+  assert.match(shown[5].options.body, /Notifications work/);
+  assert.equal(shown[5].options.renotify, false);
+  assert.equal(shown[6].title, "💧 3 of 8 cups so far");
+  assert.equal(shown[6].options.body, "Time for a glass of water. Tap to log it.");
+});
+
 test("notification click opens the app rather than a payload URL", async () => {
   const { handlers, opened } = await worker();
   let pending;

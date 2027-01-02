@@ -100,7 +100,8 @@ const browser = await chromium.launch({ executablePath, headless: true });
 
 let page;
 try {
-  page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+  // The mocks use UTC dates, so the browser must agree on what "today" is at any local hour.
+  page = await browser.newPage({ viewport: { width: 390, height: 844 }, timezoneId: "UTC" });
   page.on("pageerror", (error) => errors.push(error.message));
   page.on("console", (msg) => { if (msg.type() === "error") console.error("console:", msg.text()); });
   page.on("requestfailed", (req) => console.error("failed:", req.url(), req.failure()?.errorText));
@@ -907,18 +908,33 @@ try {
   await sheet.getByText("Notification types & times").click();
   await sheet.getByLabel("Enable reminders for my account").check();
   await sheet.getByLabel("Reminder time for tasks without a time").fill("22:00");
-  await sheet.getByLabel("Tasks with a time: minutes before").fill("45");
+  await sheet.getByRole("button", { name: "+ Add a time", exact: true }).click();
+  await sheet.getByLabel("Reminder time 2 for tasks without a time").fill("08:00");
+  await sheet.getByLabel("Tasks with a time: 1 hr before").check();
+  await sheet.getByLabel("Tasks with a time: 5 min before").check();
+  await sheet.getByLabel("Birthdays: 2 weeks before").check();
   await sheet.getByRole("switch", { name: "Calendar events reminders" }).uncheck();
-  assert.equal(await sheet.getByLabel("Calendar events: minutes before").isDisabled(), true);
+  assert.equal(await sheet.getByLabel("Calendar events: 15 min before").isDisabled(), true);
+  assert.equal(await sheet.getByLabel("Water time 1").isDisabled(), true, "water nudges start switched off");
+  await sheet.getByRole("switch", { name: "Drink water reminders" }).check();
+  await sheet.getByLabel("Remove this water time").first().click();
+  await sheet.getByLabel("Water time 3").fill("18:30");
+  await sheet.getByText(/(Found \d+ birthdays?|No birthdays found) in your synced calendars/).waitFor();
   await shot("settings-notifications");
   const preferenceResponse = page.waitForResponse((response) =>
     response.url().includes("/push_preferences") && response.request().method() === "POST");
   await sheet.getByRole("button", { name: "Save reminder settings" }).click();
   await preferenceResponse;
   assert.equal(notificationPreferences.enabled, true);
+  assert.deepEqual(notificationPreferences.task_leads, [960, 120]);
   assert.equal(notificationPreferences.task_lead_minutes, 120);
-  assert.equal(notificationPreferences.timed_task_lead_minutes, 45);
-  assert.deepEqual([notificationPreferences.task_enabled, notificationPreferences.timed_task_enabled, notificationPreferences.calendar_enabled], [true, true, false]);
+  assert.deepEqual(notificationPreferences.timed_task_leads, [60, 30, 5]);
+  assert.equal(notificationPreferences.timed_task_lead_minutes, 5);
+  assert.deepEqual(notificationPreferences.birthday_leads, [20160, 10080, 0]);
+  assert.deepEqual([notificationPreferences.task_enabled, notificationPreferences.timed_task_enabled,
+    notificationPreferences.calendar_enabled, notificationPreferences.birthday_enabled], [true, true, false, true]);
+  assert.deepEqual([notificationPreferences.water_enabled, notificationPreferences.steps_enabled], [true, false]);
+  assert.deepEqual(notificationPreferences.water_times, ["13:00", "16:00", "18:30"]);
   await sheet.getByLabel("Weight (lb)").fill("150");
   await sheet.getByLabel("Feet").fill("5");
   await sheet.getByLabel("Inches").fill("6");

@@ -6,7 +6,10 @@ function dayWord(when, now) {
   if (days === 0) return "today";
   if (days === 1) return "tomorrow";
   if (days === -1) return "yesterday";
-  return when.toLocaleDateString(undefined, { weekday: "long", month: "short", day: "numeric" });
+  const date = when.toLocaleDateString(undefined, { weekday: "long", month: "short", day: "numeric" });
+  if (days >= 14) return `in ${Math.round(days / 7)} weeks (${date})`;
+  if (days >= 7) return `in ${days} days (${date})`;
+  return `on ${date}`;
 }
 
 function inWords(minutes) {
@@ -16,23 +19,29 @@ function inWords(minutes) {
   return hours < 24 ? `in ${hours} hr` : null;
 }
 
-// The reminder's second line, from its kind and due/start time.
+const capital = (text) => text[0].toUpperCase() + text.slice(1);
+
+// The reminder's second line, from its kind ('task', 'calendar', 'all_day_event', 'birthday') and due/start time.
 function reminderBody(data, now = new Date()) {
   if (data.body) return data.body;
   if (data.type === "test") return "✅ Notifications work! Real reminders show the task or event and when it's due.";
   const when = data.occursAt ? new Date(data.occursAt) : null;
-  if (!when || Number.isNaN(when.getTime())) return data.kind === "calendar" ? "📅 Coming up" : "✅ Task reminder";
+  const birthday = data.kind === "birthday" || (data.kind !== "task" && /birthday|\bb[-']?day\b/i.test(data.title || ""));
+  const event = data.kind === "calendar" || data.kind === "all_day_event";
+  if (!when || Number.isNaN(when.getTime())) return birthday ? "🎂 Birthday coming up" : event ? "📅 Coming up" : "✅ Task reminder";
   const day = dayWord(when, now);
   const time = when.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
   const soon = inWords(Math.round((when.getTime() - now.getTime()) / 60000));
-  if (data.kind === "calendar") {
-    if (/birthday|bday/i.test(data.title || "")) return `🎂 Birthday ${/^(today|tomorrow|yesterday)$/.test(day) ? day : `on ${day}`}!`;
-    return `📅 ${day[0].toUpperCase()}${day.slice(1)} at ${time}${soon && day === "today" ? ` (${soon})` : ""}`;
-  }
+  const at = (text) => `${text} at ${time}${soon && day === "today" ? ` (${soon})` : ""}`;
+  if (birthday) return day === "today" ? "🎂 It's their birthday today! 🎉" : `🎂 Birthday ${day}!`;
+  if (data.kind === "water") return "Time for a glass of water. Tap to log it.";
+  if (data.kind === "steps") return "Time for a walk or a stretch. Tap to log your steps.";
+  if (data.kind === "all_day_event") return `📅 ${capital(day)} · all day`;
+  if (event) return `📅 ${at(capital(day))}`;
   // Tasks without a time are due at the end of their day (23:59:59).
   const endOfDay = when.getHours() === 23 && when.getMinutes() === 59;
   if (endOfDay) return `✅ Due ${day}. Tap to check it off.`;
-  return `✅ Due ${day} at ${time}${soon && day === "today" ? ` (${soon})` : ""}`;
+  return `✅ ${at(`Due ${day}`)}`;
 }
 
 self.addEventListener("push", (event) => {
@@ -47,6 +56,8 @@ self.addEventListener("push", (event) => {
     icon: new URL("icon-192.png", self.registration.scope).href,
     badge: new URL("icon-192.png", self.registration.scope).href,
     tag: data.tag || data.itemKey,
+    // Later reminders for the same item (e.g. day-of after a week-before) replace the old one but still alert.
+    renotify: Boolean(data.tag || data.itemKey),
     data: { url: self.registration.scope }
   }));
 });

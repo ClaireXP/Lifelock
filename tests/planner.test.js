@@ -1,9 +1,15 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  dateAt, eventsOn, layoutTimed, monthMatrix, segmentOn, shiftMonth, tasksOn, progressOf,
+  dateAt, eventsOn, isBirthday, layoutTimed, monthMatrix, segmentOn, shiftMonth, tasksOn, progressOf,
 } from "../src/planner.js";
 import { cmToFtIn, formatCups, ftInToCm, parseCups, recommendedCups } from "../src/water.js";
+
+test("birthdays are spotted by name or by Google's Birthdays calendar, without false matches", () => {
+  for (const title of ["Alex's Birthday", "mom bday", "B-Day party", "Sam's b'day"]) assert.equal(isBirthday({ title }), true, title);
+  for (const title of ["Sunday brunch", "Holiday", "Workday", "Today"]) assert.equal(isBirthday({ title }), false, title);
+  assert.equal(isBirthday({ title: "Alex", calendar_id: "addressbook#contacts@group.v.calendar.google.com" }), true);
+});
 
 const at = (day, hour, minute = 0) => dateAt(day, hour * 60 + minute).toISOString();
 

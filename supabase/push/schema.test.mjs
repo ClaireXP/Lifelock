@@ -36,6 +36,12 @@ async function setup() {
     create table public.calendar_events(calendar_id text not null default 'shared-calendar', event_id text,
       title text not null, start_at timestamptz, end_at timestamptz, start_date date, end_date date,
       primary key(calendar_id, event_id));
+    create table public.water_settings(user_id uuid primary key, goal_cups numeric(4,1) not null);
+    create table public.water_logs(user_id uuid, local_date date, cups numeric(5,2) not null default 0,
+      goal_cups numeric(4,1) not null, primary key(user_id, local_date));
+    create table public.health_goals(user_id uuid, metric text, daily_target numeric(8,1), primary key(user_id, metric));
+    create table public.health_logs(user_id uuid, local_date date, steps integer, step_goal integer,
+      primary key(user_id, local_date));
     grant select on public.tasks, public.task_assignments, public.calendar_events to authenticated;
   `);
   await db.exec(await readFile(new URL("./schema.sql", import.meta.url), "utf8"));
@@ -276,6 +282,85 @@ test("tasks with a time use the timed-task default lead; others use the end-of-d
     await db.exec(`delete from push_private.deliveries;
       update public.push_preferences set timed_task_enabled = false;`);
     assert.deepEqual(await claimedSources(), [], "both task types can be switched off");
+  } finally {
+    await db.close();
+  }
+});
+
+test("birthdays are detected, get their own reminder list, and each type can send several reminders", async () => {
+  const db = await setup();
+  try {
+    await db.exec(`
+      insert into public.profiles values ('${a}','UTC');
+      insert into public.calendar_events(event_id,title,start_at,end_at,start_date,end_date) values
+        ('bd1','Sam''s bday',null,null,current_date + 5,current_date + 6),
+        ('bd2','Jo''s Birthday',null,null,current_date + 25,current_date + 26),
+        ('lunch','Lunch',now() + interval '3 days',now() + interval '3 days 1 hour',null,null),
+        ('far','Dentist',now() + interval '20 days',now() + interval '20 days 1 hour',null,null),
+        ('word','Sunday brunch',null,null,current_date + 2,current_date + 3);
+      insert into public.push_preferences(user_id,enabled,calendar_leads,birthday_leads)
+        values ('${a}',true,'{60,5760}','{43200,10080,0}');
+      insert into public.push_devices(user_id,endpoint,p256dh,auth_key)
+        values ('${a}','https://fcm.googleapis.com/bday',repeat('A',87),repeat('B',22));
+      select push_private.reconcile();
+    `);
+    await assert.rejects(db.exec("update public.push_preferences set calendar_leads = '{20000}'"), /check/);
+    await assert.rejects(db.exec("update public.push_preferences set birthday_leads = '{}'"), /check/);
+    const claimed = async () => {
+      await db.query("select * from public.push_claim(100)");
+      return (await db.query(`select i.title, d.lead_minutes from push_private.deliveries d
+        join public.push_items i using(item_key) order by i.title`)).rows.map((r) => `${r.title}@${r.lead_minutes}`);
+    };
+    assert.deepEqual(await claimed(), ["Jo's Birthday@43200", "Lunch@5760", "Sam's bday@10080", "Sunday brunch@5760"],
+      "only the latest passed reminder per item, birthdays a month out, nothing for far-off events");
+    assert.deepEqual(await claimed(), ["Jo's Birthday@43200", "Lunch@5760", "Sam's bday@10080", "Sunday brunch@5760"], "no duplicates");
+    const kinds = await db.query(`select i.title, (select kind from public.push_delivery(d.id, d.lease_id)) as kind
+      from push_private.deliveries d join public.push_items i using(item_key) order by i.title`);
+    assert.deepEqual(kinds.rows.map((r) => r.kind), ["birthday", "calendar", "birthday", "all_day_event"]);
+    await db.exec(`delete from push_private.deliveries; update public.push_preferences set birthday_enabled = false;`);
+    assert.deepEqual(await claimed(), ["Lunch@5760", "Sunday brunch@5760"], "birthdays can be switched off separately from events");
+    await db.exec(`delete from push_private.deliveries;
+      update public.push_preferences set birthday_enabled = true, calendar_enabled = false, birthday_leads = '{0}';`);
+    assert.deepEqual(await claimed(), [], "day-of birthday reminders wait for the day; events can be off");
+  } finally {
+    await db.close();
+  }
+});
+
+test("water and steps nudges fire at chosen times, show progress, and stop once the goal is met", async () => {
+  const db = await setup();
+  try {
+    await db.exec(`
+      insert into public.profiles values ('${a}','UTC');
+      insert into public.water_settings values ('${a}', 8);
+      insert into public.water_logs values ('${a}', (now() at time zone 'UTC')::date, 3, 8);
+      insert into public.push_preferences(user_id,enabled,water_enabled,water_times,steps_enabled,steps_times)
+        values ('${a}',true,true,
+          array[((now() - interval '10 minutes') at time zone 'UTC')::time(0), ((now() + interval '3 hours') at time zone 'UTC')::time(0)],
+          true, array[((now() - interval '5 minutes') at time zone 'UTC')::time(0)]);
+      insert into public.push_devices(user_id,endpoint,p256dh,auth_key)
+        values ('${a}','https://fcm.googleapis.com/habit',repeat('A',87),repeat('B',22));
+      select push_private.reconcile();
+    `);
+    const items = await db.query("select kind from public.push_items order by kind, occurs_at");
+    assert.deepEqual(items.rows.map((r) => r.kind), ["steps", "steps", "water", "water", "water", "water"],
+      "today's and tomorrow's nudges are scheduled");
+    const sent = async () => {
+      await db.query("select * from public.push_claim(100)");
+      return (await db.query(`select (select title from public.push_delivery(d.id, d.lease_id)) as title
+        from push_private.deliveries d join public.push_items i using(item_key) order by i.kind`)).rows.map((r) => r.title);
+    };
+    assert.deepEqual(await sent(), ["👟 Time to get some steps in", "💧 3 of 8 cups so far"],
+      "only nudges whose time has come; steps without a goal keep the plain title");
+    await db.exec(`delete from push_private.deliveries;
+      update public.water_logs set cups = 8;
+      insert into public.health_goals values ('${a}','steps',8000);
+      insert into public.health_logs values ('${a}', (now() at time zone 'UTC')::date, 4200, null);`);
+    assert.deepEqual(await sent(), ["👟 4,200 of 8,000 steps so far"], "a met goal skips the nudge");
+    await db.exec(`update public.push_preferences set steps_enabled = false, water_times = '{}';
+      select push_private.reconcile();`);
+    const left = await db.query("select kind from public.push_items where occurs_at > now()");
+    assert.deepEqual(left.rows, [], "switched-off and removed times are cleared");
   } finally {
     await db.close();
   }

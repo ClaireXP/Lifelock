@@ -18,6 +18,30 @@ alter table public.push_preferences add column if not exists task_enabled boolea
 alter table public.push_preferences add column if not exists timed_task_enabled boolean not null default true;
 alter table public.push_preferences add column if not exists calendar_enabled boolean not null default true;
 
+-- Several reminders per type (minutes before). Null falls back to the single *_lead_minutes column.
+create or replace function push_private.valid_leads(p_leads integer[], p_max integer)
+returns boolean language sql immutable set search_path = '' as $$
+  select p_leads is null or (cardinality(p_leads) between 1 and 8
+    and not exists (select 1 from unnest(p_leads) l where l is null or l < 0 or l > p_max))
+$$;
+alter table public.push_preferences add column if not exists task_leads integer[]
+  check (push_private.valid_leads(task_leads, 10080));
+alter table public.push_preferences add column if not exists timed_task_leads integer[]
+  check (push_private.valid_leads(timed_task_leads, 10080));
+alter table public.push_preferences add column if not exists calendar_leads integer[]
+  check (push_private.valid_leads(calendar_leads, 10080));
+-- Birthdays are all-day events reminded at 9 AM; default: a week before and the day of.
+alter table public.push_preferences add column if not exists birthday_enabled boolean not null default true;
+alter table public.push_preferences add column if not exists birthday_leads integer[] not null default '{10080,0}'
+  check (push_private.valid_leads(birthday_leads, 86400));
+
+-- Titles like "Alex's Birthday", "bday", "B-day", plus Google's contact Birthdays calendar.
+create or replace function push_private.is_birthday(p_title text, p_calendar_id text)
+returns boolean language sql immutable set search_path = '' as $$
+  select coalesce(p_title ~* '(birthday|\mb[-'']?day\M)', false)
+    or coalesce(p_calendar_id like 'addressbook#contacts@%', false)
+$$;
+
 create table if not exists public.push_items (
   item_key text primary key check (length(item_key) between 1 and 200),
   kind text not null check (kind in ('task', 'calendar')),
@@ -27,6 +51,65 @@ create table if not exists public.push_items (
   revision uuid not null default gen_random_uuid(),
   published_at timestamptz not null default now()
 );
+-- Water and steps nudges are scheduled items too (see reconcile).
+alter table public.push_items drop constraint if exists push_items_kind_check;
+alter table public.push_items add constraint push_items_kind_check check (kind in ('task', 'calendar', 'water', 'steps'));
+
+-- Nudges at set times of day, skipped once that day's goal is met. Off until switched on.
+alter table public.push_preferences add column if not exists water_enabled boolean not null default false;
+alter table public.push_preferences add column if not exists water_times time[] not null default '{10:00,13:00,16:00,19:00}'
+  check (cardinality(water_times) <= 12);
+alter table public.push_preferences add column if not exists steps_enabled boolean not null default false;
+alter table public.push_preferences add column if not exists steps_times time[] not null default '{12:00,17:00,20:00}'
+  check (cardinality(steps_times) <= 12);
+
+-- Today's progress toward the water (cups) or steps goal; goal is null when none is set.
+-- plpgsql so this file still installs before the health tables are checked.
+create or replace function push_private.habit_progress(p_kind text, p_user uuid, p_day date)
+returns table (done numeric, goal numeric) language plpgsql stable security definer set search_path = '' as $$
+begin
+  if p_kind = 'water' then
+    return query select
+      coalesce((select l.cups from public.water_logs l where l.user_id = p_user and l.local_date = p_day), 0)::numeric,
+      coalesce((select l.goal_cups from public.water_logs l where l.user_id = p_user and l.local_date = p_day),
+        (select g.daily_target from public.health_goals g where g.user_id = p_user and g.metric = 'water'),
+        (select s.goal_cups from public.water_settings s where s.user_id = p_user))::numeric;
+  else
+    return query select
+      coalesce((select h.steps from public.health_logs h where h.user_id = p_user and h.local_date = p_day), 0)::numeric,
+      coalesce((select h.step_goal from public.health_logs h where h.user_id = p_user and h.local_date = p_day),
+        (select g.daily_target from public.health_goals g where g.user_id = p_user and g.metric = 'steps'))::numeric;
+  end if;
+end $$;
+
+-- Tasks and events always qualify; a nudge only within an hour of its time and while the goal isn't met.
+create or replace function push_private.habit_due(p_kind text, p_user uuid, p_at timestamptz)
+returns boolean language plpgsql stable security definer set search_path = '' as $$
+declare v_done numeric; v_goal numeric;
+begin
+  if p_kind not in ('water', 'steps') then return true; end if;
+  if p_at < now() - interval '1 hour' then return false; end if;
+  select h.done, h.goal into v_done, v_goal from push_private.habit_progress(p_kind, p_user,
+    (p_at at time zone (select p.timezone from public.profiles p where p.id = p_user))::date) h;
+  return v_goal is null or v_done < v_goal;
+end $$;
+
+-- The bold line of a nudge, with progress as of sending.
+create or replace function push_private.habit_title(p_kind text, p_user uuid, p_at timestamptz, p_title text)
+returns text language plpgsql stable security definer set search_path = '' as $$
+declare v_done numeric; v_goal numeric;
+begin
+  if p_kind not in ('water', 'steps') then return p_title; end if;
+  select h.done, h.goal into v_done, v_goal from push_private.habit_progress(p_kind, p_user,
+    (p_at at time zone (select p.timezone from public.profiles p where p.id = p_user))::date) h;
+  if v_goal is null then return p_title; end if;
+  if p_kind = 'water' then
+    return format('💧 %s of %s cups so far', trim_scale(v_done), trim_scale(v_goal));
+  end if;
+  return format('👟 %s of %s steps so far', to_char(v_done, 'FM999,999,990'), to_char(v_goal, 'FM999,999,990'));
+end $$;
+revoke all on function push_private.habit_progress(text, uuid, date), push_private.habit_due(text, uuid, timestamptz),
+  push_private.habit_title(text, uuid, timestamptz, text) from public, anon, authenticated, service_role;
 
 create table if not exists public.push_item_recipients (
   item_key text not null references public.push_items(item_key) on delete cascade,
@@ -140,6 +223,15 @@ create table if not exists push_private.deliveries (
   unique (item_key, revision, device_id)
 );
 create index if not exists push_deliveries_ready on push_private.deliveries (next_attempt) where state in ('pending', 'leased');
+-- One delivery per reminder time; -1 marks rows from before multiple reminders existed.
+alter table push_private.deliveries add column if not exists lead_minutes integer not null default -1;
+alter table push_private.deliveries drop constraint if exists deliveries_item_key_revision_device_id_key;
+do $$ begin
+  if not exists (select 1 from pg_catalog.pg_constraint where conname = 'deliveries_item_revision_device_lead_key') then
+    alter table push_private.deliveries add constraint deliveries_item_revision_device_lead_key
+      unique (item_key, revision, device_id, lead_minutes);
+  end if;
+end $$;
 create table if not exists push_private.test_limits (
   user_id uuid primary key references auth.users(id) on delete cascade,
   last_test timestamptz not null
@@ -295,7 +387,8 @@ begin
     select left(coalesce(nullif(btrim(e.title), ''), 'Calendar event'), 200) as title,
       coalesce(e.start_at, (e.start_date + time '09:00') at time zone p.timezone) as starts
   ) event
-  where event.starts between p_now - interval '24 hours' and p_now + interval '10 days'
+  where event.starts between p_now - interval '24 hours'
+      and p_now + case when push_private.is_birthday(event.title, e.calendar_id) then interval '62 days' else interval '10 days' end
     and push_private.source_eligible(s.source_key, p.id, null, event.starts, event.title);
 
   insert into public.push_items(item_key, kind, title, occurs_at, active)
@@ -318,6 +411,36 @@ begin
       and not exists (select 1 from pg_temp.push_stage s where s.item_key = r.item_key and s.user_id = r.user_id);
   delete from public.push_items i using push_private.projections p
     where i.item_key = p.item_key and not i.active and i.occurs_at < p_now - interval '9 days';
+
+  -- Water and steps nudges for today and tomorrow at each person's chosen times.
+  create temporary table if not exists push_habit_stage (
+    item_key text primary key, user_id uuid not null, kind text not null, title text not null, occurs_at timestamptz not null
+  ) on commit drop;
+  truncate table pg_temp.push_habit_stage;
+  insert into pg_temp.push_habit_stage
+  select distinct on (h.item_key) h.item_key, h.user_id, h.kind, h.title, h.occurs_at from (
+    select 'r:habit:' || x.kind || ':' || p.user_id::text || ':' || to_char(d.day, 'YYYY-MM-DD') || ':' || to_char(t.at, 'HH24MI') as item_key,
+      p.user_id, x.kind, x.title, (d.day + t.at) at time zone pr.timezone as occurs_at
+    from public.push_preferences p
+    join public.profiles pr on pr.id = p.user_id
+    cross join lateral (values ('water', p.water_enabled, p.water_times, '💧 Time for some water'),
+      ('steps', p.steps_enabled, p.steps_times, '👟 Time to get some steps in')) x(kind, enabled, times, title)
+    cross join lateral unnest(x.times) t(at)
+    cross join lateral (select (p_now at time zone pr.timezone)::date + n as day from generate_series(0, 1) n) d
+    where p.enabled and x.enabled and public.is_active_member(p.user_id)
+  ) h where h.occurs_at between p_now - interval '1 hour' and p_now + interval '36 hours';
+  insert into public.push_items(item_key, kind, title, occurs_at, active)
+    select item_key, kind, title, occurs_at, true from pg_temp.push_habit_stage order by item_key
+    on conflict (item_key) do update set title = excluded.title, occurs_at = excluded.occurs_at, active = true
+    where (public.push_items.title, public.push_items.occurs_at, public.push_items.active)
+      is distinct from (excluded.title, excluded.occurs_at, true);
+  insert into public.push_item_recipients(item_key, user_id)
+    select item_key, user_id from pg_temp.push_habit_stage on conflict do nothing;
+  -- Drop upcoming nudges that were switched off or moved, and old ones once they can no longer send.
+  delete from public.push_items i
+    where i.kind in ('water', 'steps')
+      and not exists (select 1 from pg_temp.push_habit_stage s where s.item_key = i.item_key)
+      and (i.occurs_at > p_now or i.occurs_at < p_now - interval '2 days');
 end $$;
 revoke all on function push_private.reconcile(timestamptz) from public, anon, authenticated, service_role;
 
@@ -389,6 +512,26 @@ begin
     on conflict do nothing;
 end $$;
 
+-- The reminder times (minutes before) that apply to one item for one person, or null when its type is off.
+create or replace function push_private.lead_set(
+  p public.push_preferences, p_kind text, p_timed boolean, p_birthday boolean, p_override integer
+) returns integer[] language sql stable set search_path = '' as $$
+  select case when not x.enabled then null when p_override is not null then array[p_override] else x.leads end
+  from (select
+    case when p_kind = 'water' then p.water_enabled
+         when p_kind = 'steps' then p.steps_enabled
+         when p_kind = 'calendar' and p_birthday then p.birthday_enabled
+         when p_kind = 'calendar' then p.calendar_enabled
+         when p_timed then p.timed_task_enabled else p.task_enabled end as enabled,
+    case when p_kind in ('water', 'steps') then array[0]
+         when p_kind = 'calendar' and p_birthday then coalesce(p.birthday_leads, array[10080, 0])
+         when p_kind = 'calendar' then coalesce(p.calendar_leads, array[p.calendar_lead_minutes])
+         when p_timed then coalesce(p.timed_task_leads, array[p.timed_task_lead_minutes])
+         else coalesce(p.task_leads, array[p.task_lead_minutes]) end as leads) x
+$$;
+revoke all on function push_private.lead_set(public.push_preferences, text, boolean, boolean, integer)
+  from public, anon, authenticated, service_role;
+
 -- Service-only: create due work and lease a bounded batch, including abandoned leases.
 create or replace function public.push_claim(p_limit integer default 25)
 returns table (delivery_id bigint, lease_id uuid)
@@ -398,8 +541,9 @@ begin
     where q.item_key = i.item_key and i.occurs_at < now() - interval '7 days';
   update push_private.deliveries q set state = 'failed', lease_id = null, lease_until = null
     where q.state = 'leased' and q.lease_until <= now() and q.attempts >= 5;
-  insert into push_private.deliveries(item_key, revision, device_id)
-  select i.item_key, i.revision, d.id
+  -- Only the latest reminder time that has passed is sent, so missed earlier ones aren't sent in a burst.
+  insert into push_private.deliveries(item_key, revision, device_id, lead_minutes)
+  select i.item_key, i.revision, d.id, pick.lead
   from public.push_items i
   join public.push_item_recipients r on r.item_key = i.item_key
   join public.push_preferences p on p.user_id = r.user_id and p.enabled
@@ -409,15 +553,22 @@ begin
   left join public.push_source_settings ss on ss.source_key = pr.source_key and ss.user_id = r.user_id
   left join public.push_sources src on src.source_key = pr.source_key
   left join public.tasks tk on tk.id = src.task_id
+  cross join lateral (select push_private.lead_set(p, i.kind, tk.due_time is not null,
+    push_private.is_birthday(i.title, src.calendar_id), coalesce(s.lead_minutes, ss.lead_minutes)) as leads) ls
+  cross join lateral (select min(l) as lead from unnest(ls.leads) l
+    where i.occurs_at - make_interval(mins => l) <= now()) pick
   where i.active and coalesce(s.enabled, true) and coalesce(ss.enabled, true) and public.is_active_member(r.user_id)
     and (pr.item_key is null or (pr.user_id = r.user_id
       and push_private.source_eligible(pr.source_key, pr.user_id, pr.local_date, i.occurs_at, i.title)))
-    and i.occurs_at - make_interval(mins => coalesce(s.lead_minutes, ss.lead_minutes,
-      case when i.kind = 'calendar' then p.calendar_lead_minutes when tk.due_time is not null then p.timed_task_lead_minutes else p.task_lead_minutes end)) <= now()
-    and case when i.kind = 'calendar' then p.calendar_enabled when tk.due_time is not null then p.timed_task_enabled else p.task_enabled end
+    and pick.lead is not null
     and i.occurs_at >= now() - interval '24 hours'
+    and push_private.habit_due(i.kind, r.user_id, i.occurs_at)
+    -- A reminder sent before multiple reminders existed already covers times that had passed by then.
+    and not exists (select 1 from push_private.deliveries old
+      where old.item_key = i.item_key and old.revision = i.revision and old.device_id = d.id
+        and old.lead_minutes = -1 and old.next_attempt >= i.occurs_at - make_interval(mins => pick.lead))
   order by i.item_key, d.id
-  on conflict (item_key, revision, device_id) do nothing;
+  on conflict (item_key, revision, device_id, lead_minutes) do nothing;
 
   return query
   with selected as (
@@ -436,10 +587,18 @@ begin
 end $$;
 
 -- Recheck entitlement, settings and revision immediately before network delivery.
-create or replace function public.push_delivery(p_id bigint, p_lease uuid)
+-- kind is 'task', 'calendar', 'all_day_event', 'birthday', 'water' or 'steps' so the phone can word the reminder.
+drop function if exists public.push_delivery(bigint, uuid);
+create function public.push_delivery(p_id bigint, p_lease uuid)
 returns table (endpoint text, p256dh text, auth_key text, title text, kind text, item_key text, occurs_at timestamptz)
 language sql security definer set search_path = '' as $$
-  select d.endpoint, d.p256dh, d.auth_key, i.title, i.kind, i.item_key, i.occurs_at
+  select d.endpoint, d.p256dh, d.auth_key, push_private.habit_title(i.kind, d.user_id, i.occurs_at, i.title),
+    case when i.kind <> 'calendar' then i.kind
+         when push_private.is_birthday(i.title, src.calendar_id) then 'birthday'
+         when exists (select 1 from public.calendar_events ce where ce.calendar_id = src.calendar_id
+           and ce.event_id = src.event_id and ce.start_date is not null) then 'all_day_event'
+         else 'calendar' end,
+    i.item_key, i.occurs_at
   from push_private.deliveries q
   join public.push_devices d on d.id = q.device_id
   join public.push_items i on i.item_key = q.item_key and i.revision = q.revision and i.active
@@ -450,14 +609,16 @@ language sql security definer set search_path = '' as $$
   left join public.push_source_settings ss on ss.source_key = pr.source_key and ss.user_id = d.user_id
   left join public.push_sources src on src.source_key = pr.source_key
   left join public.tasks tk on tk.id = src.task_id
+  cross join lateral (select push_private.lead_set(p, i.kind, tk.due_time is not null,
+    push_private.is_birthday(i.title, src.calendar_id), coalesce(s.lead_minutes, ss.lead_minutes)) as leads) ls
   where q.id = p_id and q.state = 'leased' and q.lease_id = p_lease and q.lease_until > now()
     and coalesce(s.enabled, true) and coalesce(ss.enabled, true) and public.is_active_member(d.user_id)
     and (pr.item_key is null or (pr.user_id = d.user_id
       and push_private.source_eligible(pr.source_key, pr.user_id, pr.local_date, i.occurs_at, i.title)))
     and i.occurs_at >= now() - interval '24 hours'
-    and i.occurs_at - make_interval(mins => coalesce(s.lead_minutes, ss.lead_minutes,
-      case when i.kind = 'calendar' then p.calendar_lead_minutes when tk.due_time is not null then p.timed_task_lead_minutes else p.task_lead_minutes end)) <= now()
-    and case when i.kind = 'calendar' then p.calendar_enabled when tk.due_time is not null then p.timed_task_enabled else p.task_enabled end
+    and push_private.habit_due(i.kind, d.user_id, i.occurs_at)
+    and exists (select 1 from unnest(ls.leads) l
+      where (q.lead_minutes = -1 or l = q.lead_minutes) and i.occurs_at - make_interval(mins => l) <= now())
 $$;
 
 -- If a preference change moved the fire time into the future, retry instead of losing it.

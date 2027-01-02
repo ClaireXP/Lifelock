@@ -150,7 +150,7 @@ export function isSunday(day) {
 }
 
 export function isBirthday(event) {
-  return /birthday|bday|b-day/i.test(event.title);
+  return /birthday|\bb[-']?day\b/i.test(event.title || "") || /^addressbook#contacts@/.test(event.calendar_id || "");
 }
 
 export function formatClock(minutes) {
