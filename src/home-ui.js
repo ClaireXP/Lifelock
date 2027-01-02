@@ -4,7 +4,7 @@ import { goalsHomeCard } from "./goals-ui.js";
 import { kudosCard } from "./kudos-ui.js";
 import { addDays } from "./health.js";
 import { nextMilestone, STREAK_MILESTONES, unseenMilestones } from "./milestones.js";
-import { openCompendium, petAvatar, petLabel, petState, questCard, STAGES } from "./pets-ui.js";
+import { openCompendium, openSpecies, petAvatar, petLabel, petState, petSubtitle, questCard, questInfo, STAGES, timedChip } from "./pets-ui.js";
 import { rivalryCard } from "./rivalry-ui.js";
 import { CRITERIA, STREAK_NEEDS, streakDays, todayCriteria } from "./streak-tiers.js";
 import { splitAgenda, todayAgenda } from "./task-model.js";
@@ -57,15 +57,10 @@ export function mountHome(container, store, { goTo, openCheckIn }) {
   const today = element("section", { className: "group" });
   const partner = element("section", { className: "group" });
   const waiting = element("section", { className: "group" });
-  const egg = element("div", { className: "hero-egg" });
-  const entries = element("div", { className: "entry-row" },
+  const entries = element("div", { className: "entry-row single" },
     element("button", { type: "button", className: "entry-button", "data-open": "stats", onClick: () => goTo("stats") },
       element("span", { className: "big-emoji", "aria-hidden": "true" }, "📊"),
       element("span", { className: "grow" }, element("strong", {}, "Stats"), element("span", { className: "muted tiny" }, "Graphs & history")),
-      element("span", { className: "chevron", "aria-hidden": "true" }, "›")),
-    element("button", { type: "button", className: "entry-button", "data-open": "compendium", onClick: () => openCompendium(store) },
-      element("span", { className: "big-emoji", "aria-hidden": "true" }, "🐾"),
-      element("span", { className: "grow" }, element("strong", {}, "Pets"), element("span", { className: "muted tiny entry-count" }, "Compendium")),
       element("span", { className: "chevron", "aria-hidden": "true" }, "›")));
   const goals = goalsHomeCard(store, { openCheckIn, openWater: () => openWaterSheet(store), openSteps: () => openStepsSheet(store) });
   const rivalry = rivalryCard(store);
@@ -112,23 +107,48 @@ export function mountHome(container, store, { goTo, openCheckIn }) {
     const progress = levelProgress(Number(state.xp));
     const pets = data.pets.ready ? petState(store) : null;
     const shown = featuredPet(pets);
+    const info = pets ? questInfo(store) : null;
     hero.className = `hero mood-${mood.key}`;
-    egg.classList.toggle("same-pet", Boolean(shown?.hatching));
     const name = shown ? `${shown.label} (${STAGES[shown.stage]})` : "No egg yet";
+    const favoriteRow = shown && !shown.hatching ? pets.favorite.row : null;
+    const petHead = info?.quest
+      ? element("button", { type: "button", className: "hero-pet", "data-quest": info.species.id,
+        onClick: () => openSpecies(store, info.species.id) },
+      element("strong", { className: "hero-pet-name" }, info.label, info.timed ? timedChip() : null),
+      element("span", { className: "muted small quest-sub" }, `${info.subtitle} → ${info.nextStage}`),
+      element("span", { className: "hero-pet-progress" },
+        progressBar(info.fraction, `${info.label} progress to ${info.nextStage}`),
+        element("span", { className: "muted tiny" }, `${Math.round(info.fraction * 100)}%`)))
+      : element("button", { type: "button", className: "hero-pet", onClick: () => openCompendium(store, shown ? { tab: "mine" } : undefined) },
+        element("strong", { className: "hero-pet-name" }, shown ? shown.label : "No egg yet"),
+        shown ? element("span", { className: "muted small quest-sub" },
+          petSubtitle(shown.species, favoriteRow, { stage: shown.stage, xp: pets.petXp(shown.species.id) })) : null,
+        pets ? element("span", { className: "link-text small" }, pets.hatched.length ? "Pick your next egg ›" : "Pick your first egg ›") : null);
+    const goalsList = info?.quest ? element("div", { className: "hero-goals" },
+      element("span", { className: "muted tiny hero-goals-title" }, `To reach ${info.nextStage}`),
+      ...(info.goals.length ? info.goals.slice(0, 3) : ["Ready! Refreshing…"]).map((goal) =>
+        element("span", { className: "small hero-goal" }, goal)),
+      info.state.pendingSwitch ? element("span", { className: "muted tiny" }, `⏭ Switching to the ${info.state.pendingSwitch.species.name} tomorrow`) : null) : null;
     hero.replaceChildren(
       element("div", { className: "creature-stage" },
         element("button", { type: "button", className: "creature companion", "aria-label": `${name}, feeling ${mood.key}`,
           onClick: () => openCompendium(store, shown && !shown.hatching ? { tab: "mine" } : undefined) },
         shown ? petAvatar(shown.species, shown.stage, { size: "hero", peek: false }) : "🥚"),
         element("span", { className: "mood-face", "aria-hidden": "true" }, mood.face)),
-      element("div", { className: "hero-info" },
-        element("p", { className: "speech" }, mood.message),
-        element("p", { className: "level-line" }, element("strong", {}, `Level ${progress.level}`),
-          !shown || shown.hatching ? "" : ` · with ${shown.label}`),
-        progressBar(progress.fraction, "Progress to next level"),
-        element("p", { className: "muted tiny" },
-          `${progress.current.toLocaleString()} / ${progress.needed.toLocaleString()} XP · ${progress.toNext.toLocaleString()} to level ${progress.level + 1}`)),
-      egg);
+      petHead,
+      element("p", { className: "speech" }, mood.message),
+      goalsList,
+      element("div", { className: "hero-foot" },
+        element("div", { className: "hero-level" },
+          element("p", { className: "level-line" }, element("strong", {}, `Level ${progress.level}`),
+            element("span", { className: "muted tiny" }, ` · ${progress.current.toLocaleString()} / ${progress.needed.toLocaleString()} XP`)),
+          progressBar(progress.fraction, "Progress to next level")),
+        pets ? element("button", { type: "button", className: "compendium-button", "data-open": "compendium",
+          onClick: () => openCompendium(store) },
+        element("span", { "aria-hidden": "true" }, "🐾"),
+        element("span", { className: "grow" }, element("strong", { className: "small" }, "Compendium"),
+          element("span", { className: "muted tiny" }, `${pets.hatched.length}/${pets.species.length} hatched`)),
+        element("span", { className: "chevron", "aria-hidden": "true" }, "›")) : null));
     stats.replaceChildren(
       stat("🪙", Number(state.coins).toLocaleString(), "coins", () => goTo("shop")),
       stat("⭐", xpToday(data, user.id).toLocaleString(), "XP today", () => goTo("stats")),
@@ -163,12 +183,6 @@ export function mountHome(container, store, { goTo, openCheckIn }) {
         progressBar((streak - previous) / (next.streak - previous), "Progress to next streak milestone"),
         milestone));
     announceMilestones(data);
-
-    egg.hidden = !pets;
-    if (pets) {
-      entries.querySelector(".entry-count").textContent = `${pets.hatched.length}/${pets.species.length} hatched`;
-      egg.replaceChildren(questCard(store, { bare: Boolean(shown?.hatching) }));
-    }
 
     const { day, week } = splitAgenda(agenda);
     const agendaList = (items) => element("div", { className: "list-card" }, ...items.map(({ task, status }) =>
@@ -212,21 +226,21 @@ export function mountHome(container, store, { goTo, openCheckIn }) {
       const theirState = pets ? petState(store, profile.id) : null;
       const theirPet = featuredPet(theirState);
       const done = theirs.filter((item) => item.done).length;
+      const initial = [...name][0]?.toUpperCase() || "?";
       return element("div", { className: "card partner-card together", style: accentStyle(profile.accent) },
-        element("div", { className: "group-head" },
-          element("h3", { className: "group-title" }, `💞 You & ${name}`),
-          pets ? button(`${name}'s pets ›`, () => openCompendium(store, { tab: "partner" }), "link-button") : null),
         element("div", { className: "partner-row" },
-          theirPet
-            ? petAvatar(theirPet.species, theirPet.stage, { size: "sm", peek: false })
-            : element("span", { className: "partner-creature", "aria-hidden": "true" }, "🥚"),
+          element("span", { className: "partner-avatar", "aria-hidden": "true" }, initial),
           element("div", { className: "grow" },
-            element("strong", {}, name),
+            element("h3", { className: "partner-name" }, name),
             element("p", { className: "muted small partner-stats" },
               `Level ${levelProgress(Number(profile.xp)).level} · 🔥 ${profile.streak} · ⭐ ${Number(profile.xp).toLocaleString()} XP`),
             theirs.length ? progressBar(done / theirs.length, `${name}'s progress today`) : null),
           element("span", { className: "muted small" }, theirs.length ? `${done}/${theirs.length} today` : "free day")),
-        theirState ? questCard(store, { userId: profile.id, compact: true, bare: Boolean(theirPet?.hatching) }) : null);
+        theirState ? element("div", { className: "partner-pet" },
+          element("div", { className: "group-head" },
+            element("span", { className: "muted tiny partner-pet-title" }, theirPet?.hatching ? "🥚 Raising" : "🐾 Pet"),
+            button(`${name}'s pets ›`, () => openCompendium(store, { tab: "partner" }), "link-button")),
+          questCard(store, { userId: profile.id, compact: true })) : null);
     }));
   }
 

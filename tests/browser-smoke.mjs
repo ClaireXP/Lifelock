@@ -587,7 +587,10 @@ try {
     "#38b6ff", "the partner's side of the rivalry uses their accent");
   const together = page.locator("#home-panel .partner-card.together");
   await together.getByText(/^Level \d+ · 🔥 \d+ · ⭐ 240 XP$/).waitFor();
-  await together.locator('[data-quest="cat"]').getByText("Egg · Lv 2 → Baby").waitFor();
+  await together.getByRole("heading", { name: "Partner", exact: true }).waitFor();
+  assert.equal(await together.locator(".partner-row .pet-avatar").count(), 0, "the partner is shown by their initial, not a pet");
+  await together.locator(".partner-pet").getByText("🥚 Raising").waitFor();
+  await together.locator('.partner-pet [data-quest="cat"]').getByText("Egg · Lv 2 → Baby").waitFor();
   assert.equal(await together.evaluate((node) => getComputedStyle(node).getPropertyValue("--accent").trim()),
     "#38b6ff", "the partner's card uses their accent color");
   await page.locator("#home-panel").getByRole("button", { name: /^\d+ XP today$/ }).waitFor();
@@ -720,7 +723,9 @@ try {
   await homePanel.getByText("0 of 2 finished").waitFor();
   await homePanel.getByText("Laundry", { exact: true }).waitFor();
   assert.equal(await homePanel.locator(".hero .hero-egg-title").count(), 0, "no separate egg heading in the top card");
-  assert.equal(await homePanel.locator(".hero .hero-egg .quest-card").count(), 1, "the egg sits inside the top card");
+  assert.equal(await homePanel.locator(".hero [data-quest]").count(), 1, "the pet's info sits inside the top card");
+  assert.equal(await homePanel.locator(".hero .hero-goals .hero-goal").count() > 0, true, "upgrade goals are listed under the pet");
+  assert.equal(await homePanel.locator('.hero [data-open="compendium"]').count(), 1, "the compendium opens from the top card");
   assert.equal(await homePanel.locator("section.hero ~ section.group h3", { hasText: "🥚" }).count(), 0, "no separate egg card");
   await page.locator('[data-tab="calendar"]').click();
   const calPanel = page.locator("#calendar-panel");

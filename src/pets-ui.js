@@ -323,11 +323,33 @@ function speciesTile(store, species, state, userId) {
   speciesTags(species).filter((tag) => tag.id !== "timed").map((tag) => tag.icon).join(" ")));
 }
 
+// What the current quest needs next, shared by the quest card and the Home hero.
+export function questInfo(store, userId = store.user.id) {
+  const state = petState(store, userId);
+  if (!state.quest) return { state, quest: null };
+  const { species, stage } = state.quest;
+  const row = state.pet(species.id);
+  const next = nextTier(state.quest);
+  const pending = next.tier.criteria.filter((criterion) => Number(criterion.value ?? 0) < criterion.n);
+  return {
+    state, quest: state.quest, species, stage, row,
+    label: petLabel(species, row),
+    subtitle: petSubtitle(species, row, { stage, xp: state.petXp(species.id) }),
+    nextStage: STAGES[next.stage],
+    fraction: tierFraction(next.tier),
+    timed: timedAhead(species, stage).length > 0,
+    goals: pending.map((criterion) => `${describeCriterion(criterion, state.species, { quest: true })} (${criterionValue(criterion)})`),
+  };
+}
+
+export { timedChip };
+
 // The egg being raised and its next stage. `bare` leaves out the picture (the Home hero already shows it).
 export function questCard(store, { userId = store.user.id, compact = false, bare = false } = {}) {
-  const state = petState(store, userId);
+  const info = questInfo(store, userId);
+  const { state } = info;
   const mineView = userId === store.user.id;
-  if (!state.quest) {
+  if (!info.quest) {
     return element("button", { type: "button", className: "quest-card empty", onClick: () => openCompendium(store) },
       bare ? null : element("span", { className: "big-emoji", "aria-hidden": "true" }, "🥚"),
       element("span", { className: "grow" },
@@ -335,23 +357,16 @@ export function questCard(store, { userId = store.user.id, compact = false, bare
         element("span", { className: "muted small" }, `${state.hatched.length} of ${state.species.length} pets hatched`)),
       element("span", { className: "chevron", "aria-hidden": "true" }, "›"));
   }
-  const { species, stage } = state.quest;
-  const row = state.pet(species.id);
-  const label = petLabel(species, row);
-  const next = nextTier(state.quest);
-  const fraction = tierFraction(next.tier);
-  const pending = next.tier.criteria.filter((criterion) => Number(criterion.value ?? 0) < criterion.n);
+  const { species, stage, label, fraction } = info;
   return element("button", { type: "button", className: `quest-card${bare ? " bare" : ""}`, "data-quest": species.id,
     onClick: () => openSpecies(store, species.id, { userId }) },
   bare ? null : petAvatar(species, stage, { size: compact ? "sm" : "md" }),
   element("span", { className: "grow quest-text" },
-    element("strong", {}, label, timedAhead(species, stage).length ? timedChip() : null),
-    element("span", { className: "muted small quest-sub" },
-      `${petSubtitle(species, row, { stage, xp: state.petXp(species.id) })} → ${STAGES[next.stage]}`),
-    bar(fraction, `${label} progress to ${STAGES[next.stage]}`),
-    compact ? null : element("span", { className: "muted tiny" }, pending.length
-      ? pending.slice(0, 2).map((criterion) => `${describeCriterion(criterion, state.species, { quest: true })} (${criterionValue(criterion)})`).join(" · ")
-      : "Ready! Refreshing…"),
+    element("strong", {}, label, info.timed ? timedChip() : null),
+    element("span", { className: "muted small quest-sub" }, `${info.subtitle} → ${info.nextStage}`),
+    bar(fraction, `${label} progress to ${info.nextStage}`),
+    compact ? null : element("span", { className: "muted tiny" }, info.goals.length
+      ? info.goals.slice(0, 2).join(" · ") : "Ready! Refreshing…"),
     state.pendingSwitch ? element("span", { className: "muted tiny" }, `⏭ Switching to the ${state.pendingSwitch.species.name} tomorrow`) : null),
   element("span", { className: "muted small" }, `${Math.round(fraction * 100)}%`));
 }
