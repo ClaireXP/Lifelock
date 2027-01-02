@@ -38,6 +38,18 @@ test("the activity log explains each XP and coin change, newest first", () => {
   ]);
 });
 
+test("an evening hatch is logged on the local day, not the UTC day", () => {
+  const saved = process.env.TZ;
+  process.env.TZ = "America/Los_Angeles";
+  try {
+    const owned = [{ user_id: "a", species_id: "cat", hatched_at: "2027-01-02T03:00:00Z" }];
+    const [entry] = activityEntries({ ...data, ledger: [], kudos: [], pets: { ...data.pets, owned } }, "a", { nameFor: () => "Doug" });
+    assert.equal(entry.date, "2027-01-01");
+  } finally {
+    if (saved === undefined) delete process.env.TZ; else process.env.TZ = saved;
+  }
+});
+
 test("finished recaps sit on their last day in the feed", () => {
   const feed = activityFeed(data, "a", [{ kind: "week", start: "2026-02-23", end: "2026-03-01", title: "Week of Feb 23" }]);
   assert.equal(feed.at(-1).kind, "summary");
