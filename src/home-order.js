@@ -1,8 +1,7 @@
 // The order of the Home sections, chosen per person in Settings → Home layout (saved on this device).
 export const HOME_SECTIONS = [
-  { id: "pet", label: "🐾 Pet" },
+  { id: "pet", label: "🐾 You & your pet" },
   { id: "streak", label: "🔥 Streak" },
-  { id: "me", label: "🙂 Your card" },
   { id: "stats", label: "🪙 Coins, XP today & freezes" },
   { id: "stats-link", label: "📊 Stats button" },
   { id: "checkin", label: "📝 Check-in" },

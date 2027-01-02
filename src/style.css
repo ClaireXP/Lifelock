@@ -43,9 +43,9 @@ ul { margin: 8px 0 0; padding-left: 18px; display: grid; gap: 4px; }
 
 /* Shell */
 .app-header { max-width: 640px; margin: auto; padding: calc(env(safe-area-inset-top) + 16px) 20px 6px; display: flex; justify-content: space-between; align-items: center; }
-.avatar { width: 40px; height: 40px; border-radius: 50%; border: 0; background: rgba(var(--accent-rgb), .18); color: var(--accent); font-weight: 700; font-size: .9rem;
+.avatar { width: 40px; height: 40px; border-radius: 50%; border: 0; background: var(--accent); color: var(--on-accent, #10131a); font-weight: 700; font-size: .9rem;
   position: relative; display: grid; place-items: center; padding: 0; }
-.avatar.pet-pfp { font-size: 1.45rem; line-height: 1; }
+.avatar.pet-pfp { font-size: 1.5rem; line-height: 1; }
 .pfp-face { display: block; line-height: 1; text-align: center; }
 .pfp-badge { position: absolute; right: -4px; bottom: -4px; width: 18px; height: 18px; border-radius: 50%; display: grid; place-items: center;
   font-size: .68rem; line-height: 1; background: var(--surface, #1b2030); box-shadow: 0 0 0 2px var(--bg, #10131a); }
@@ -152,7 +152,11 @@ dialog.sheet::backdrop { background: rgba(0, 0, 0, .55); }
 .creature { position: relative; font-size: 4.2rem; line-height: 1; animation: float 3s ease-in-out infinite; user-select: none; }
 .mood-face { position: absolute; right: -2px; bottom: 2px; font-size: 1.6rem; background: #151922; border-radius: 50%; width: 40px; height: 40px; display: grid; place-items: center; border: 2px solid rgba(var(--accent-rgb), .5); }
 .hero-info { display: grid; gap: 8px; min-width: 0; }
-.hero > .speech, .hero > .hero-foot { grid-column: 1 / -1; }
+.hero > .speech, .hero > .hero-foot, .hero > .me-level, .hero > .hero-section-head { grid-column: 1 / -1; }
+.hero { row-gap: 12px; }
+.hero > .me-level { background: none; border: 0; border-radius: 0; padding: 0; }
+.hero-section-head { margin: 0; padding-top: 12px; border-top: 1px solid rgba(255, 255, 255, .1); }
+.compendium-link { font-size: .85rem; padding: 0; }
 .hero { cursor: pointer; }
 .hero-pet { display: grid; gap: 4px; text-align: left; min-width: 0; background: none; border: 0; padding: 0; color: inherit; }
 .hero-pet-name { font-size: 1.35rem; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
@@ -164,12 +168,9 @@ dialog.sheet::backdrop { background: rgba(0, 0, 0, .55); }
 .hero-goals .hero-link { justify-self: start; padding: 0; }
 .hero-goals-title { text-transform: uppercase; letter-spacing: .06em; }
 .hero-goal::before { content: "◦ "; color: var(--gold); }
-.hero-foot { display: grid; grid-template-columns: 1fr auto; gap: 8px; align-items: stretch; }
+.hero-foot { display: grid; }
 .hero-level { display: grid; gap: 6px; min-width: 0; }
 .hero-level .level-line { margin: 0; }
-.compendium-button { display: grid; justify-items: center; align-content: center; gap: 1px; padding: 8px 10px; border-radius: 14px; min-width: 84px;
-  background: rgba(255, 255, 255, .06); border: 1px solid rgba(var(--accent-rgb), .35); color: inherit; font: inherit; }
-.compendium-button > span[aria-hidden] { font-size: 1.1rem; line-height: 1.1; }
 .entry-row.single { grid-template-columns: 1fr; }
 .hero-egg { grid-column: 1 / -1; display: grid; gap: 8px; padding-top: 14px; border-top: 1px solid rgba(255, 255, 255, .1); }
 .hero-egg[hidden] { display: none; }
@@ -231,9 +232,11 @@ dialog.sheet::backdrop { background: rgba(0, 0, 0, .55); }
 .partner-row { display: flex; align-items: center; gap: 14px; }
 .partner-row p { margin: 2px 0 0; }
 .partner-avatar { width: 48px; height: 48px; flex: none; border-radius: 50%; display: grid; place-items: center; font-weight: 800; font-size: 1.3rem;
-  color: var(--on-accent, #10131a); background: var(--accent); box-shadow: 0 0 0 3px rgba(var(--accent-rgb), .3); }
+  color: var(--on-accent, #10131a); background: var(--accent); box-shadow: 0 0 0 2px rgba(var(--accent-rgb), .3); }
 .partner-name { margin: 0; font-size: 1.15rem; }
-.partner-avatar.pet-pfp { font-size: 1.7rem; }
+.partner-avatar.pet-pfp { font-size: 1.9rem; line-height: 1; }
+.avatar, .partner-avatar { line-height: 1; }
+.avatar.pet-pfp, .partner-avatar.pet-pfp { background: rgba(255, 255, 255, .04); box-shadow: inset 0 0 0 2px var(--accent); }
 .partner-pet { display: grid; gap: 6px; padding-top: 10px; border-top: 1px solid rgba(255, 255, 255, .1); }
 .partner-pet .group-head { margin: 0; }
 .partner-pet-title { text-transform: uppercase; letter-spacing: .06em; }

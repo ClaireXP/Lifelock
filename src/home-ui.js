@@ -61,7 +61,7 @@ export function mountHome(container, store, { goTo, openCheckIn }) {
   // Anywhere on the pet card opens the pet's details, except the level/compendium footer.
   let openPet = () => openCompendium(store);
   hero.addEventListener("click", (event) => {
-    if (event.target.closest(".compendium-button, .hero-link, .hero-pet, .companion")) return;
+    if (event.target.closest(".compendium-link, .hero-link, .hero-pet, .companion, .me-level")) return;
     openPet();
   });
   const streakBanner = element("button", { type: "button", className: "streak-banner", onClick: () => goTo("stats") });
@@ -80,7 +80,7 @@ export function mountHome(container, store, { goTo, openCheckIn }) {
   const goals = goalsHomeCard(store, { openCheckIn, openWater: () => openWaterSheet(store), openSteps: () => openStepsSheet(store) });
   const rivalry = rivalryCard(store);
   const kudos = kudosCard(store);
-  const sections = { pet: hero, streak: streakBanner, me, stats, "stats-link": entries, checkin: checkInRow, kudos: kudos.node,
+  const sections = { pet: hero, streak: streakBanner, stats, "stats-link": entries, checkin: checkInRow, kudos: kudos.node,
     goals: goals.node, today, rewards: waiting, partner, rivalry: rivalry.node };
   const arrange = () => container.replaceChildren(...homeOrder(store.user.id).map((id) => sections[id]));
   arrange();
@@ -154,19 +154,19 @@ export function mountHome(container, store, { goTo, openCheckIn }) {
         button(legendary ? "Choose another egg ›" : pets.hatched.length ? "Pick your next egg ›" : "Pick your first egg ›",
           () => openCompendium(store), "link-button hero-link")) : null;
     hero.replaceChildren(
+      me,
+      element("div", { className: "group-head hero-section-head" },
+        element("span", { className: "muted tiny partner-pet-title" }, shown?.hatching ? `${shown.stage ? "🐣" : "🥚"} Raising` : "🐾 Pet"),
+        pets ? element("button", { type: "button", className: "link-button compendium-link", "data-open": "compendium",
+          "aria-label": `Compendium, ${pets.hatched.length} of ${pets.species.length} hatched`, onClick: () => openCompendium(store) },
+        `🐾 Compendium ${pets.hatched.length}/${pets.species.length} ›`) : null),
       element("div", { className: "creature-stage" },
         element("button", { type: "button", className: "creature companion", "aria-label": `${name}, feeling ${mood.key}`,
           onClick: () => openPet() },
         shown ? petAvatar(shown.species, shown.stage, { size: "hero", peek: false }) : "🥚"),
         element("span", { className: "mood-face", "aria-hidden": "true" }, mood.face)),
       petHead,
-      element("div", { className: "hero-foot" },
-        goalsList,
-        pets ? element("button", { type: "button", className: "compendium-button", "data-open": "compendium",
-          "aria-label": `Compendium, ${pets.hatched.length} of ${pets.species.length} hatched`, onClick: () => openCompendium(store) },
-        element("span", { "aria-hidden": "true" }, "🐾"),
-        element("strong", { className: "tiny" }, "Compendium"),
-        element("span", { className: "muted tiny" }, `${pets.hatched.length}/${pets.species.length}`)) : null));
+      goalsList ? element("div", { className: "hero-foot" }, goalsList) : null);
     const pfp = pets ? cardPet(pets) : null;
     const myName = store.myName() || "You";
     const best = Math.max(Number(state.streak) || 0, ...data.dayResults
@@ -178,7 +178,7 @@ export function mountHome(container, store, { goTo, openCheckIn }) {
       element("span", { className: "grow me-level-text" },
         element("span", { className: "partner-name" }, myName),
         element("span", { className: "muted small partner-stats level-line" },
-          `Level ${progress.level} · 🏆 Best ${best} · ⭐ ${Number(state.xp).toLocaleString()} XP`),
+          `Level ${progress.level} · 🏆 Longest streak ${best} · ⭐ ${Number(state.xp).toLocaleString()} total XP`),
         progressBar(progress.fraction, "Progress to next level"),
         element("span", { className: "muted tiny" }, `${progress.current.toLocaleString()} / ${progress.needed.toLocaleString()} XP to Level ${progress.level + 1}`)));
     stats.replaceChildren(
@@ -266,12 +266,12 @@ export function mountHome(container, store, { goTo, openCheckIn }) {
           element("div", { className: "grow" },
             element("h3", { className: "partner-name" }, name),
             element("p", { className: "muted small partner-stats" },
-              `Level ${levelProgress(Number(profile.xp)).level} · 🔥 ${profile.streak} · ⭐ ${Number(profile.xp).toLocaleString()} XP`),
+              `Level ${levelProgress(Number(profile.xp)).level} · 🔥 ${profile.streak} · ⭐ ${Number(profile.xp).toLocaleString()} total XP`),
             theirs.length ? progressBar(done / theirs.length, `${name}'s progress today`) : null),
           element("span", { className: "muted small" }, theirs.length ? `${done}/${theirs.length} today` : "free day")),
         theirState ? element("div", { className: "partner-pet" },
           element("div", { className: "group-head" },
-            element("span", { className: "muted tiny partner-pet-title" }, theirPet?.hatching ? "🥚 Raising" : "🐾 Pet"),
+            element("span", { className: "muted tiny partner-pet-title" }, theirPet?.hatching ? `${theirPet.stage ? "🐣" : "🥚"} Raising` : "🐾 Pet"),
             button(`${name}'s pets ›`, () => openCompendium(store, { tab: "partner" }), "link-button")),
           questCard(store, { userId: profile.id, compact: true })) : null);
     }));

@@ -601,7 +601,7 @@ try {
   assert.equal(await rivalry.locator(".rivalry-card").evaluate((node) => getComputedStyle(node).getPropertyValue("--partner").trim()),
     "#38b6ff", "the partner's side of the rivalry uses their accent");
   const together = page.locator("#home-panel .partner-card.together");
-  await together.getByText(/^Level \d+ · 🔥 \d+ · ⭐ 240 XP$/).waitFor();
+  await together.getByText(/^Level \d+ · 🔥 \d+ · ⭐ 240 total XP$/).waitFor();
   await together.getByRole("heading", { name: "Partner", exact: true }).waitFor();
   await together.getByRole("img", { name: "Partner's pet: Cat (Egg)" }).waitFor();
   assert.equal(await together.locator(".partner-avatar").textContent(), "🥚", "the card shows the egg they're hatching, not their favorite");
@@ -755,12 +755,17 @@ try {
   assert.equal(await homePanel.locator(".hero [data-quest]").count(), 1, "the pet's info sits inside the top card");
   assert.equal(await homePanel.locator(".hero .hero-goals .hero-goal").count() > 0, true, "upgrade goals are listed under the pet");
   assert.equal(await homePanel.locator('.hero [data-open="compendium"]').count(), 1, "the compendium opens from the top card");
-  const [goalsBox, compendiumBox] = await Promise.all([homePanel.locator(".hero .hero-goals").boundingBox(), homePanel.locator('.hero [data-open="compendium"]').boundingBox()]);
-  assert.ok(Math.abs(goalsBox.y - compendiumBox.y) < 2 && compendiumBox.x > goalsBox.x + goalsBox.width - 1 && compendiumBox.width < goalsBox.width,
-    "the smaller compendium button sits beside the upgrade requirements");
-  const meLevel = homePanel.locator(".me-level");
-  assert.match(await meLevel.textContent(), /^🐱.+Level \d+ · 🏆 Best \d+ · ⭐ [\d,]+ XP/, "your name, level, best streak and total XP sit above the coins");
-  assert.equal(await meLevel.evaluate((node) => node.nextElementSibling.className), "stat-row");
+  assert.equal(await homePanel.locator('.hero .hero-section-head [data-open="compendium"]').count(), 1, "the compendium link sits in the pet divider");
+  assert.equal(await homePanel.locator(".me-level").count(), 1, "one merged card, no separate personal card");
+  const [meBox, headBox, goalsBox] = await Promise.all([".hero > .me-level", ".hero > .hero-section-head", ".hero .hero-goals"].map((selector) => homePanel.locator(selector).boundingBox()));
+  assert.ok(meBox.y < headBox.y && headBox.y < goalsBox.y, "profile on top, then the pet section, like the partner card");
+  const meLevel = homePanel.locator(".hero > .me-level");
+  assert.match(await meLevel.textContent(), /^🐱.+Level \d+ · 🏆 Longest streak \d+ · ⭐ [\d,]+ total XP/, "your name, level, longest streak and total XP sit above the coins");
+  assert.match(await homePanel.locator(".hero").evaluate((node) => node.nextElementSibling.className), /^streak-banner/, "the streak follows the merged card");
+  if (process.env.LIFELOCK_SCREENSHOT_DIR) {
+    await homePanel.locator(".hero").screenshot({ path: `${process.env.LIFELOCK_SCREENSHOT_DIR}/home-merged-card.png` });
+    await homePanel.locator(".partner-card").first().screenshot({ path: `${process.env.LIFELOCK_SCREENSHOT_DIR}/home-partner-card.png` });
+  }
   assert.equal(await homePanel.locator("section.hero ~ section.group h3", { hasText: "🥚" }).count(), 0, "no separate egg card");
   await page.locator('[data-tab="calendar"]').click();
   const calPanel = page.locator("#calendar-panel");
@@ -1015,7 +1020,7 @@ try {
   assert.ok(await sheet.getByLabel("Time zone", { exact: true }).locator('option[value="America/Los_Angeles"]').count(), "time zones are picked from a list");
   assert.equal(await sheet.locator('#goal-settings [data-metric="water"] #water-settings').count(), 1, "the water recommendation lives in the Goals water row");
   await sheet.getByText("Reorder sections").click();
-  await sheet.getByRole("button", { name: "Move 🐾 Pet down" }).click();
+  await sheet.getByRole("button", { name: "Move 🐾 You & your pet down" }).click();
   assert.match(await page.locator("#home-panel > :first-child").getAttribute("class"), /^streak-banner/, "Home follows the chosen order");
   assert.deepEqual(JSON.parse(await page.evaluate((id) => localStorage.getItem(`lifelock:home-order:${id}`), userId)).slice(0, 2), ["streak", "pet"]);
   await sheet.getByRole("button", { name: "Reset to default" }).click();
@@ -1026,9 +1031,21 @@ try {
   assert.deepEqual(pictureCalls, ["cat"]);
   assert.equal(await sheet.getByRole("button", { name: "Use Mochi as your profile picture" }).getAttribute("aria-pressed"), "true");
   assert.equal(await page.locator(".app-header .avatar .pfp-badge").count(), 0, "a baby pet has no badge");
+  const shootAvatar = async (name) => {
+    if (!process.env.LIFELOCK_SCREENSHOT_DIR) return;
+    const hide = await page.addStyleTag({ content: "dialog[open], dialog::backdrop { visibility: hidden !important; background: none !important; }" });
+    await page.locator(".app-header").screenshot({ path: `${process.env.LIFELOCK_SCREENSHOT_DIR}/${name}.png` });
+    await hide.evaluate((node) => node.remove());
+  };
+  await shootAvatar("pfp-baby");
+  petRows.find((row) => row.user_id === userId && row.species_id === "cat").stage = 2;
+  await page.evaluate(() => window.dispatchEvent(new Event("lifelock:refresh")));
+  await page.waitForFunction(() => document.querySelector(".app-header .avatar .pfp-badge")?.textContent === "⭐");
+  await shootAvatar("pfp-grown");
   petRows.find((row) => row.user_id === userId && row.species_id === "cat").stage = 3;
   await page.evaluate(() => window.dispatchEvent(new Event("lifelock:refresh")));
   await page.waitForFunction(() => document.querySelector(".app-header .avatar .pfp-badge")?.textContent === "👑");
+  await shootAvatar("pfp-legendary");
   const [face, avatarBox] = await Promise.all([page.locator(".app-header .avatar .pfp-face").boundingBox(), page.locator(".app-header .avatar").boundingBox()]);
   assert.ok(Math.abs((face.x + face.width / 2) - (avatarBox.x + avatarBox.width / 2)) < 1.5, "the emoji is centered horizontally");
   assert.ok(Math.abs((face.y + face.height / 2) - (avatarBox.y + avatarBox.height / 2)) < 1.5, "the emoji is centered vertically");
