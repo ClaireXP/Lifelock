@@ -71,6 +71,7 @@ const petRows = [
 const petCalls = [];
 const petSwitches = [];
 const markCalls = [];
+const postponeCalls = [];
 const adjustCalls = [];
 function petMember(id) {
   const quest = petRows.find((row) => row.user_id === id && row.questing);
@@ -172,7 +173,7 @@ try {
     }
     else if (name === "save_task") {
       const body = request.postDataJSON();
-      const saved = { id: taskId, title: body.p_title, details: body.p_details, kind: body.p_kind, target: body.p_target,
+      const saved = { id: body.p_task_id ?? taskId, title: body.p_title, details: body.p_details, kind: body.p_kind, target: body.p_target,
         due_date: body.p_due_date, due_time: body.p_due_time, visibility: body.p_visibility, created_by: userId };
       if (body.p_task_id) tasks.splice(tasks.findIndex((task) => task.id === body.p_task_id), 1, saved);
       else {
@@ -180,6 +181,12 @@ try {
         assignments.push(...body.p_assignees.map((id) => ({ task_id: taskId, user_id: id })));
       }
       data = [tasks[0]];
+    } else if (name === "postpone_task") {
+      const body = request.postDataJSON();
+      postponeCalls.push(body);
+      const ok = body.p_password === "test password";
+      if (ok) tasks.find((task) => task.id === body.p_task_id).due_date = body.p_due_date;
+      data = ok ? { updated: true, due_date: body.p_due_date } : { updated: false, reason: "invalid_password" };
     } else if (name === "set_completion") {
       const body = request.postDataJSON();
       completions.splice(0, completions.length, { task_id: body.p_task_id, user_id: userId,
@@ -759,6 +766,25 @@ try {
   await page.waitForTimeout(300);
   assert.equal(await tasksPanel.locator('[data-section="overdue"]').evaluate((node) => node.open), false, "collapsed state survives a refresh");
   await tasksPanel.locator('[data-section="overdue"] summary').click();
+  // Moving a one-time task later needs the admin password; the time alone doesn't.
+  await tasksPanel.getByRole("button", { name: "More actions for Renew passport", exact: true }).click();
+  await sheet.getByRole("button", { name: /Edit task/ }).click();
+  const postponeBox = sheet.getByLabel("Admin password to move the due date later");
+  assert.equal(await postponeBox.isVisible(), false);
+  await sheet.getByLabel("Due date", { exact: true }).fill(daysAgo(-3));
+  await postponeBox.waitFor();
+  await postponeBox.fill("wrong");
+  await sheet.getByRole("button", { name: "Save changes" }).click();
+  await page.getByText("Incorrect admin password", { exact: false }).first().waitFor();
+  assert.equal(extra[0].due_date, daysAgo(3));
+  await postponeBox.fill("test password");
+  const postponeSave = page.waitForResponse((response) => response.url().endsWith("/rpc/save_task"));
+  await sheet.getByRole("button", { name: "Save changes" }).click();
+  await postponeSave;
+  assert.deepEqual(postponeCalls.map((call) => call.p_password), ["wrong", "test password"]);
+  assert.equal(tasks.find((task) => task.id === extra[0].id).due_date, daysAgo(-3));
+  await page.evaluate(() => window.dispatchEvent(new Event("lifelock:refresh")));
+  await tasksPanel.locator('[data-section="overdue"]').waitFor({ state: "detached" });
   tasks.splice(tasks.indexOf(extra[0]), extra.length);
   assignments.splice(-extra.length);
   completions.splice(0, completions.length, ...completions.filter((row) => !extra.some((task) => task.id === row.task_id)));

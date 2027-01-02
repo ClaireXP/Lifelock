@@ -218,9 +218,22 @@ export function openTaskForm(store, task = null, defaults = {}) {
   kind.addEventListener("change", update);
   update();
   const submit = element("button", { className: "button", type: "submit" }, task ? "Save changes" : "Add task");
+  const postponePassword = element("input", { type: "password", autocomplete: "current-password",
+    placeholder: "Admin password", "aria-label": "Admin password to move the due date later" });
+  const postponeField = element("div", { className: "field", hidden: "" },
+    element("label", {}, "Admin password", postponePassword),
+    element("span", { className: "muted tiny" }, "Moving a task to a later date needs the admin password. Changing the time doesn't."));
+  const isPostpone = () => Boolean(task?.kind === "once" && kind.value === "once" && dueDate.value && dueDate.value > task.due_date);
+  const syncPostpone = () => {
+    postponeField.hidden = !isPostpone();
+    postponePassword.required = isPostpone();
+  };
+  dueDate.addEventListener("input", syncPostpone);
+  dueDate.addEventListener("change", syncPostpone);
+  kind.addEventListener("change", syncPostpone);
   const form = element("form", { className: "stack" },
     element("label", {}, "Title", title),
-    element("label", {}, "Repeats", kind), targetLabel, dateLabel, timeLabel,
+    element("label", {}, "Repeats", kind), targetLabel, dateLabel, postponeField, timeLabel,
     element("fieldset", {}, element("legend", {}, "Who's doing it?"), assignees),
     element("details", { className: "more" }, element("summary", {}, "More options"),
       element("div", { className: "stack" },
@@ -233,6 +246,19 @@ export function openTaskForm(store, task = null, defaults = {}) {
     if (!chosen.length) { notify("Choose at least one person.", true); return; }
     submit.disabled = true;
     try {
+      if (isPostpone()) {
+        const { data: moved, error: moveError } = await supabase.rpc("postpone_task", {
+          p_task_id: task.id, p_due_date: dueDate.value, p_password: postponePassword.value });
+        if (moveError) throw moveError;
+        if (!moved?.updated) {
+          notify(moved?.reason === "rate_limited"
+            ? `Too many attempts. Try again in ${moved.retry_after_seconds} seconds.`
+            : "Incorrect admin password or admin password is not configured.", true);
+          return;
+        }
+        postponePassword.value = "";
+        task = { ...task, due_date: dueDate.value };
+      }
       const { error } = await supabase.rpc("save_task", {
         p_task_id: task?.id ?? null,
         p_title: title.value,

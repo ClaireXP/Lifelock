@@ -846,6 +846,26 @@ async function main () {
   await fails(`select public.set_pet_pinned('not-a-pet', true)`, /hatch this pet first/)
   await fails(`update public.pets set pinned_at=now() where user_id='${B}'`, /permission denied/)
   await owner()
+
+  const postponeSql = fs.readFileSync(migration.replace('000000_lifelock_core', '000017_lifelock_postpone_needs_password'), 'utf8')
+  await exec(postponeSql)
+  await exec(postponeSql)
+  await exec("update lifelock_private.password_limit set failures=0, window_started=now()")
+  await asUser(B)
+  const errand = (await one(`select (public.save_task(null,'Errand','','once',1,'2030-03-10','shared',array['${B}'::uuid])).id as id`)).id
+  const saveErrand = (date, time = null, kind = 'once') =>
+    `select public.save_task('${errand}','Errand','','${kind}',1,${date ? `'${date}'` : 'null'},'shared',array['${B}'::uuid],${time ? `'${time}'` : 'null'})`
+  await fails(saveErrand('2030-03-11'), /later date needs the admin password/)
+  await fails(saveErrand(null, null, 'weekly'), /can't become weekly/)
+  await exec(saveErrand('2030-03-10', '18:00'))
+  await exec(saveErrand('2030-03-08'))
+  await fails(`select public.postpone_task('${errand}','2030-03-08','test password')`, /pick a later date/)
+  assert.equal((await one(`select public.postpone_task('${errand}','2030-03-12','wrong') as r`)).r.reason, 'invalid_password')
+  assert.equal((await one(`select due_date::text as d from public.tasks where id='${errand}'`)).d, '2030-03-08')
+  assert.equal((await one(`select public.postpone_task('${errand}','2030-03-12','test password') as r`)).r.updated, true)
+  assert.equal((await one(`select due_date::text as d from public.tasks where id='${errand}'`)).d, '2030-03-12')
+  await exec(saveErrand('2030-03-12', '09:00'))
+  await owner()
   await db.close()
   console.log('core backend checks passed')
 }
