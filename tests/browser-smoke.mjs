@@ -734,7 +734,7 @@ try {
   await page.getByText("🏁 Next streak milestone: 3 days (1 to go) · +15 XP, +10 coins").waitFor();
   assert.equal(await page.locator("#home-panel .streak-count strong").textContent(), "2", "a safe today counts right away");
   await page.locator("#home-panel .streak-banner").getByLabel("Tasks: met today").waitFor();
-  assert.match(await page.locator("#home-panel .streak-banner").textContent(), /3\/5 \+5 · 4\/5 \+10 · 5\/5 \+15 XP & coins a day/, "each tier shows its flat reward");
+  assert.match(await page.locator("#home-panel .streak-banner").textContent(), /\+5 XP & coins each at 3\/5, 4\/5 and 5\/5 · paid after the next morning's check-in/, "each tier adds 5 and says when it's paid");
   await page.locator("#home-panel .streak-banner").getByLabel(/^Sleep: (met today|not met this morning)/).waitFor(); // this morning's check-in logged last night's sleep
   dayResults.push({ user_id: userId, local_date: today, outcome: "rewarded", streak: 3,
     snapshot: { tasks: [], milestone: { streak: 3, xp: 15, coins: 10 } } });

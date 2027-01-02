@@ -209,7 +209,7 @@ dialog.sheet::backdrop { background: rgba(0, 0, 0, .55); }
 @keyframes glow { 50% { opacity: .5; transform: scale(1.1); } }
 @media (prefers-reduced-motion: reduce) { .creature, .creature-stage::before, .panel, dialog.sheet, .water-ring { animation: none !important; } .ring-value, .glass-fill { transition: none; } }
 .stat-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
-.streak-banner { display: grid; grid-template-columns: auto auto minmax(0, 1fr); align-items: center; gap: 12px; width: 100%; padding: 14px 16px; text-align: left; color: var(--text); border: 1px solid rgba(255, 140, 60, .45); border-radius: 20px; background: linear-gradient(135deg, rgba(255, 120, 40, .22), rgba(245, 185, 66, .08)); }
+.streak-banner { display: grid; grid-template-columns: auto auto minmax(0, 1fr); align-items: center; gap: 12px; width: 100%; padding: 14px 16px; text-align: left; color: var(--text); border: 1px solid rgba(var(--accent-rgb), .45); border-radius: 20px; background: linear-gradient(135deg, rgba(var(--accent-rgb), .24), rgba(var(--accent-rgb), .06)); }
 .streak-banner.cold { border-color: var(--line); background: var(--surface); }
 .streak-banner.safe { border-color: rgba(84, 209, 121, .5); }
 .streak-flame { font-size: 2.4rem; line-height: 1; }

@@ -221,7 +221,7 @@ export function mountHome(container, store, { goTo, openCheckIn, calendarSync })
     const safe = live.safe;
     const needsCheckIn = tiers.pending && !tiers.pending.checkedIn;
     const todayLine = needsCheckIn ? `📝 Check in to lock in yesterday (${tiers.pending.hits}/5 so far)`
-      : safe ? `✓ ${live.met}/5 today. Your streak is safe!`
+      : safe ? `✓ ${live.met}/5 today. Your streak is safe! +${tierReward(live.met)} XP & coins coming`
         : live.met >= STREAK_NEEDS ? `${live.met}/5 today · finish your ✅ tasks to ${settled ? "keep it going" : "start one"}`
         : `${live.met}/5 today · ${STREAK_NEEDS - live.met}+${live.met ? " more" : ""}${live.tasksMet ? "" : " incl. ✅ tasks"} to ${settled ? "keep it going" : "start one"}${state.freezes ? ` · ❄️ ${state.freezes} freeze${state.freezes === 1 ? "" : "s"} as backup` : ""}`;
     const chips = element("span", { className: "criteria-chips" }, ...CRITERIA.map(({ id, icon, label }) => {
@@ -240,7 +240,7 @@ export function mountHome(container, store, { goTo, openCheckIn, calendarSync })
       element("span", { className: "streak-info" },
         element("span", { className: `small streak-today${safe ? " good" : ""}` }, todayLine),
         chips,
-        element("span", { className: "muted tiny" }, `${[3, 4, 5].map((hits) => `${hits}/5 +${tierReward(hits)}`).join(" · ")} XP & coins a day`),
+        element("span", { className: "muted tiny" }, `+${tierReward(3)} XP & coins each at 3/5, 4/5 and 5/5 · paid after the next morning's check-in`),
         progressBar((streak - previous) / (next.streak - previous), "Progress to next streak milestone"),
         milestone));
     announceMilestones(data);
