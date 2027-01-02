@@ -603,6 +603,8 @@ try {
   const together = page.locator("#home-panel .partner-card.together");
   await together.getByText(/^Level \d+ · 🔥 \d+ · ⭐ 240 total XP$/).waitFor();
   await together.getByRole("heading", { name: "Partner", exact: true }).waitFor();
+  await page.locator("#home-panel").getByRole("heading", { name: "💞 Partner", exact: true }).waitFor();
+  await page.locator("#home-panel").getByRole("heading", { name: "✅ Today", exact: true }).waitFor();
   await together.getByRole("img", { name: "Partner's pet: Cat (Egg)" }).waitFor();
   assert.equal(await together.locator(".partner-avatar").textContent(), "🥚", "the card shows the egg they're hatching, not their favorite");
   await together.locator(".partner-pet").getByText("🥚 Raising").waitFor();

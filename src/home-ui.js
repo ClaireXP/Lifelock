@@ -222,11 +222,11 @@ export function mountHome(container, store, { goTo, openCheckIn }) {
     const weekDone = week.filter((item) => item.done).length;
     today.replaceChildren(...[
       element("div", { className: "group-head" },
-        element("h3", { className: "group-title" }, "Today"),
+        element("h3", { className: "group-title" }, "✅ Today"),
         element("span", { className: "muted small" }, day.length ? `${day.filter((item) => item.done).length} of ${day.length} done` : "")),
       day.length ? agendaList(day) : null,
       week.length ? element("div", { className: "group-head subgroup-head" },
-        element("h4", { className: "group-title small-title" }, "This week"),
+        element("h3", { className: "group-title" }, "✅ This week"),
         element("span", { className: "muted small" }, `${weekDone} of ${week.length} finished`)) : null,
       week.length ? agendaList(week) : null,
       agenda.length ? null : element("div", { className: "empty-state" },
@@ -248,7 +248,8 @@ export function mountHome(container, store, { goTo, openCheckIn }) {
 
     const partners = data.profiles.filter((profile) => profile.id !== user.id);
     partner.hidden = !partners.length;
-    partner.replaceChildren(...partners.map((profile) => {
+    partner.replaceChildren(element("div", { className: "group-head" }, element("h3", { className: "group-title" }, partners.length > 1 ? "💞 Partners" : "💞 Partner")),
+      ...partners.map((profile) => {
       const name = store.nameFor(profile.id);
       const theirs = todayAgenda(data.tasks, data.assignments, profile.id, state.local_date, data.completions, data.voids);
       const theirState = pets ? petState(store, profile.id) : null;
