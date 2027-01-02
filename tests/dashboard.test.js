@@ -6,6 +6,7 @@ import {
 } from "../src/stats.js";
 import { todayAgenda } from "../src/task-model.js";
 import { countHits, dayCriteria, tierReward, todayCriteria } from "../src/streak-tiers.js";
+import { HOME_SECTIONS, normalizeOrder } from "../src/home-order.js";
 
 test("levels match the database formula and report progress to the next level", () => {
   assert.equal(levelForXp(0), 1);
@@ -117,4 +118,12 @@ test("reward prices cost fewer perfect days as the streak grows", () => {
   assert.equal(earnHint(300, 0), "≈ 2 weeks of perfect days from your current streak.");
   assert.equal(earnHint(100, 14), "≈ 4 perfect days from your current streak.");
   assert.equal(earnHint(0, 0), "");
+});
+
+test("a saved Home order keeps its choices and slots in sections it doesn't know yet", () => {
+  const all = HOME_SECTIONS.map((section) => section.id);
+  assert.deepEqual(normalizeOrder(null), all);
+  const saved = normalizeOrder(["rivalry", "pet", "bogus", "pet"]);
+  assert.equal(saved.length, all.length, "every section appears once");
+  assert.deepEqual(saved.slice(0, 3), ["rivalry", "pet", "streak"], "missing sections follow the one before them by default");
 });

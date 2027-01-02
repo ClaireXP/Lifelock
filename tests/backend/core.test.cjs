@@ -975,6 +975,22 @@ async function main () {
   assert.deepEqual([(await crit(`${T}-1`)).sleep, (await crit(`${T}-1`)).screen], [false, false])
   await exec(`update public.health_logs set sleep_minutes=480 where user_id='${A}' and local_date=${T}-1`)
   assert.deepEqual([(await crit(T)).sleep, (await crit(T)).screen], [true, false], "this morning's sleep counts for today")
+
+  const pictureSql = fs.readFileSync(migration.replace('000000_lifelock_core', '000022_lifelock_profile_picture'), 'utf8')
+  await exec(pictureSql)
+  await exec(pictureSql)
+  assert.equal((await one(`select picture from public.profiles where id='${A}'`)).picture, null, 'everyone starts as an egg')
+  const hatchedPet = (await one(`select species_id from public.pets where user_id='${A}' and stage >= 1 limit 1`)).species_id
+  const eggPet = (await one(`select id from public.pet_species where id not in (select species_id from public.pets where user_id='${A}' and stage >= 1) limit 1`)).id
+  await asUser(A)
+  await exec(`select public.set_picture('${hatchedPet}')`)
+  await fails(`select public.set_picture('${eggPet}')`, /hatch this pet first/)
+  assert.equal((await one(`select picture from public.profiles where id='${A}'`)).picture, hatchedPet)
+  await exec(`select public.set_picture(null)`)
+  assert.equal((await one(`select picture from public.profiles where id='${A}'`)).picture, null)
+  await asUser(C)
+  await fails(`select public.set_picture(null)`, /not a member/)
+  await owner()
   await db.close()
   console.log('core backend checks passed')
 }

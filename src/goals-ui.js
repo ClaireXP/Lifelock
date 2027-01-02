@@ -35,7 +35,7 @@ function validate(metric, value) {
   }
 }
 
-export function goalSettingsCard(store) {
+export function goalSettingsCard(store, { waterPanel = null } = {}) {
   const list = element("div", { className: "list-card goal-settings" });
   const status = element("p", { className: "muted small" },
     "Pick a daily target for each. You choose it once — after that, changing it needs the admin password.");
@@ -78,6 +78,10 @@ export function goalSettingsCard(store) {
       password.value = "";
       store.notify(`${metric.icon} ${metric.label} goal ${locked ? "changed" : "set"}: ${goalSentence(metric.id, value)}.`);
     });
+    // Water is set up through its panel (recommendation from weight & height), which locks the goal;
+    // once locked it's changed like the others.
+    const waterSetup = metric.id === "water" && waterPanel && !locked;
+    if (waterSetup) form.hidden = true;
     return element("div", { className: "goal-setting", "data-metric": metric.id },
       element("div", { className: "row" },
         element("span", { className: "row-emoji", "aria-hidden": "true" }, metric.icon),
@@ -86,7 +90,7 @@ export function goalSettingsCard(store) {
             ? ` · ${goalSentence(metric.id, Number(current.daily_target))} 🔒`
             : " · not set")),
         toggle),
-      form);
+      form, metric.id === "water" ? waterPanel : null);
   }
 
   function render() {

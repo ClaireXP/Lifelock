@@ -29,7 +29,8 @@ test("rivalry scores only count the current period for each member", () => {
       { user_id: B, local_date: "2024-03-12", xp_delta: 40 }],
     completions: [{ user_id: A, local_date: "2024-03-11", completed: true }, { user_id: A, local_date: "2024-03-12", completed: false }],
     water: { logs: [{ user_id: A, local_date: "2024-03-12", cups: 8.5, goal_cups: 8 }] },
-    goals: { logs: [{ user_id: A, local_date: "2024-03-12", steps: 9000, step_goal: 8000, sleep_minutes: 400, sleep_goal: 480 }] },
+    goals: { logs: [{ user_id: A, local_date: "2024-03-12", steps: 9000, step_goal: 8000, sleep_minutes: 400, sleep_goal: 480 },
+      { user_id: A, local_date: "2024-03-11", sleep_minutes: 500, sleep_goal: 480, screen_minutes: 90, screen_goal: 120 }] },
     pets: { owned: [{ user_id: A, species_id: "chick", hatched_at: "2024-03-12T10:00:00Z" }] },
   };
   const week = rivalryScores(data, A, "week", "2024-03-13");
@@ -38,7 +39,8 @@ test("rivalry scores only count the current period for each member", () => {
   assert.equal(week.water, 33, "8.5 of 8 cups caps at 100% for one of three days so far");
   assert.equal(week.steps, 9000);
   assert.equal(week.pets, 1);
-  assert.equal(week.goals, 2);
+  assert.equal(week.goals, 4);
+  assert.deepEqual([week.sleep, week.screen], [1, 1], "sleep and screen count days each goal was hit");
   assert.equal(rivalryScores(data, A, "month", "2024-03-13").xp, 129);
   assert.equal(rivalryScores(data, B, "week", "2024-03-13").xp, 40);
 });

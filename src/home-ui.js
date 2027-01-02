@@ -3,6 +3,7 @@ import { creatureMood, levelForXp, levelProgress } from "./creature.js";
 import { goalsHomeCard } from "./goals-ui.js";
 import { kudosCard } from "./kudos-ui.js";
 import { addDays } from "./health.js";
+import { HOME_ORDER_EVENT, homeOrder } from "./home-order.js";
 import { nextMilestone, STREAK_MILESTONES, unseenMilestones } from "./milestones.js";
 import { openCompendium, openSpecies, petAvatar, petLabel, petState, petSubtitle, levelChip, questCard, questInfo, STAGES, timedChip } from "./pets-ui.js";
 import { rivalryCard } from "./rivalry-ui.js";
@@ -60,7 +61,7 @@ export function mountHome(container, store, { goTo, openCheckIn }) {
   // Anywhere on the pet card opens the pet's details, except the level/compendium footer.
   let openPet = () => openCompendium(store);
   hero.addEventListener("click", (event) => {
-    if (event.target.closest(".hero-foot, .hero-link, .hero-pet, .companion")) return;
+    if (event.target.closest(".compendium-button, .hero-link, .hero-pet, .companion")) return;
     openPet();
   });
   const streakBanner = element("button", { type: "button", className: "streak-banner", onClick: () => goTo("stats") });
@@ -79,7 +80,11 @@ export function mountHome(container, store, { goTo, openCheckIn }) {
   const goals = goalsHomeCard(store, { openCheckIn, openWater: () => openWaterSheet(store), openSteps: () => openStepsSheet(store) });
   const rivalry = rivalryCard(store);
   const kudos = kudosCard(store);
-  container.replaceChildren(hero, streakBanner, me, stats, entries, checkInRow, kudos.node, goals.node, today, waiting, partner, rivalry.node);
+  const sections = { pet: hero, streak: streakBanner, me, stats, "stats-link": entries, checkin: checkInRow, kudos: kudos.node,
+    goals: goals.node, today, rewards: waiting, partner, rivalry: rivalry.node };
+  const arrange = () => container.replaceChildren(...homeOrder(store.user.id).map((id) => sections[id]));
+  arrange();
+  window.addEventListener(HOME_ORDER_EVENT, arrange);
 
   function announceMilestones(data) {
     const key = `lifelock:milestones-seen:${store.user.id}`;
@@ -130,7 +135,7 @@ export function mountHome(container, store, { goTo, openCheckIn }) {
       ? element("button", { type: "button", className: "hero-pet", "data-quest": info.species.id,
         onClick: () => openPet() },
       element("strong", { className: "hero-pet-name" }, info.label, levelChip(info.level), info.timed ? timedChip() : null),
-      element("span", { className: "muted small quest-sub" }, info.stageLine),
+      element("span", { className: "muted small quest-sub" }, petSubtitle(info.species, info.row, { stage: info.stage })),
       element("span", { className: "hero-pet-progress" },
         progressBar(info.fraction, `${info.label} progress to ${info.nextStage}`),
         element("span", { className: "muted tiny" }, `${Math.round(info.fraction * 100)}%`)))
@@ -138,12 +143,16 @@ export function mountHome(container, store, { goTo, openCheckIn }) {
         element("strong", { className: "hero-pet-name" }, shown ? shown.label : "No egg yet",
           shown && pets.petXp(shown.species.id) != null ? levelChip(levelForXp(pets.petXp(shown.species.id))) : null),
         shown ? element("span", { className: "muted small quest-sub" }, petSubtitle(shown.species, favoriteRow, { stage: shown.stage })) : null);
+    const legendary = shown && !info?.quest && shown.stage >= 3;
     const goalsList = info?.quest ? element("div", { className: "hero-goals" },
       element("span", { className: "muted tiny hero-goals-title" }, `To reach ${info.nextStage}`),
       ...(info.goals.length ? info.goals.slice(0, 3) : ["Ready! Refreshing…"]).map((goal) =>
         element("span", { className: "small hero-goal" }, goal)),
       info.state.pendingSwitch ? element("span", { className: "muted tiny" }, `⏭ Switching to the ${info.state.pendingSwitch.species.name} tomorrow`) : null)
-      : pets ? button(pets.hatched.length ? "Pick your next egg ›" : "Pick your first egg ›", () => openCompendium(store), "link-button hero-link") : null;
+      : pets ? element("div", { className: "hero-goals" },
+        legendary ? element("span", { className: "small" }, `🌟 ${shown.label} is fully evolved!`) : null,
+        button(legendary ? "Choose another egg ›" : pets.hatched.length ? "Pick your next egg ›" : "Pick your first egg ›",
+          () => openCompendium(store), "link-button hero-link")) : null;
     hero.replaceChildren(
       element("div", { className: "creature-stage" },
         element("button", { type: "button", className: "creature companion", "aria-label": `${name}, feeling ${mood.key}`,
@@ -151,23 +160,25 @@ export function mountHome(container, store, { goTo, openCheckIn }) {
         shown ? petAvatar(shown.species, shown.stage, { size: "hero", peek: false }) : "🥚"),
         element("span", { className: "mood-face", "aria-hidden": "true" }, mood.face)),
       petHead,
-      element("p", { className: "speech" }, mood.message),
-      goalsList,
-      pets ? element("div", { className: "hero-foot" },
-        element("button", { type: "button", className: "compendium-button", "data-open": "compendium",
-          onClick: () => openCompendium(store) },
+      element("div", { className: "hero-foot" },
+        goalsList,
+        pets ? element("button", { type: "button", className: "compendium-button", "data-open": "compendium",
+          "aria-label": `Compendium, ${pets.hatched.length} of ${pets.species.length} hatched`, onClick: () => openCompendium(store) },
         element("span", { "aria-hidden": "true" }, "🐾"),
-        element("span", { className: "grow" }, element("strong", { className: "small" }, "Compendium"),
-          element("span", { className: "muted tiny" }, `${pets.hatched.length}/${pets.species.length} hatched`)),
-        element("span", { className: "chevron", "aria-hidden": "true" }, "›"))) : null);
+        element("strong", { className: "tiny" }, "Compendium"),
+        element("span", { className: "muted tiny" }, `${pets.hatched.length}/${pets.species.length}`)) : null));
     const pfp = pets ? cardPet(pets) : null;
-    me.setAttribute("aria-label", `Level ${progress.level}, ${Number(state.xp).toLocaleString()} total XP. ${progress.toNext.toLocaleString()} XP to level ${progress.level + 1}`);
+    const myName = store.myName() || "You";
+    const best = Math.max(Number(state.streak) || 0, ...data.dayResults
+      .filter((row) => row.user_id === user.id).map((row) => Number(row.streak) || 0));
+    me.setAttribute("aria-label", `${myName}: Level ${progress.level}, best streak ${best} days, ${Number(state.xp).toLocaleString()} total XP. ${progress.toNext.toLocaleString()} XP to level ${progress.level + 1}`);
     me.replaceChildren(
       element("span", { className: `partner-avatar${pfp ? " pet-pfp" : ""}`, "aria-hidden": "true" },
-        pfp ? pfp.emoji : [...(store.myName() || "You")][0].toUpperCase()),
+        pfp ? pfp.emoji : [...myName][0].toUpperCase()),
       element("span", { className: "grow me-level-text" },
-        element("span", { className: "level-line" }, element("strong", {}, `Level ${progress.level}`),
-          element("span", { className: "muted small" }, ` · ⭐ ${Number(state.xp).toLocaleString()} XP total`)),
+        element("span", { className: "partner-name" }, myName),
+        element("span", { className: "muted small partner-stats level-line" },
+          `Level ${progress.level} · 🏆 Best ${best} · ⭐ ${Number(state.xp).toLocaleString()} XP`),
         progressBar(progress.fraction, "Progress to next level"),
         element("span", { className: "muted tiny" }, `${progress.current.toLocaleString()} / ${progress.needed.toLocaleString()} XP to Level ${progress.level + 1}`)));
     stats.replaceChildren(
@@ -269,6 +280,6 @@ export function mountHome(container, store, { goTo, openCheckIn }) {
   const unsubscribe = store.subscribe(render);
   return {
     setCheckIn(status) { checkIn = status; renderCheckIn(); },
-    dispose() { unsubscribe(); goals.dispose(); rivalry.dispose(); kudos.dispose(); },
+    dispose() { unsubscribe(); window.removeEventListener(HOME_ORDER_EVENT, arrange); goals.dispose(); rivalry.dispose(); kudos.dispose(); },
   };
 }

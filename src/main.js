@@ -4,7 +4,7 @@ import { mountCalendar } from "./calendar-ui.js";
 import { createCalendarSync } from "./calendar-sync.js";
 import { mountHealth } from "./health-ui.js";
 import { mountHome } from "./home-ui.js";
-import { petState, profilePet } from "./pets-ui.js";
+import { petState, pfpContent, profilePet } from "./pets-ui.js";
 import { mountTasks } from "./tasks-ui.js";
 import { mountSettings } from "./settings-ui.js";
 import { createSheet } from "./sheet.js";
@@ -142,9 +142,10 @@ if (!supabaseUrl || !supabaseKey) {
       mountCalendar(panels.calendar, store, calendarSync, { openSettings }),
       mountSettings(settingsSheet.body, store, calendarSync),
       store.subscribe((data) => {
-        // Profile picture: the favorite pet (an egg before the first hatch); initials until pets load.
-        const pfp = data.pets?.ready ? profilePet(petState(store)) : null;
-        avatar.textContent = pfp ? pfp.emoji : initialsOf(store.myName() || name) || "⚙";
+        // Profile picture: the pet picked in Settings (an egg by default); initials until pets load.
+        const mine = data.profiles.find((profile) => profile.id === store.user.id);
+        const pfp = data.pets?.ready ? profilePet(petState(store), mine?.picture) : null;
+        avatar.replaceChildren(...(pfp ? pfpContent(pfp) : [initialsOf(store.myName() || name) || "⚙"]));
         avatar.classList.toggle("pet-pfp", Boolean(pfp));
         avatar.title = pfp ? `Your picture: ${pfp.label}` : "";
       }),

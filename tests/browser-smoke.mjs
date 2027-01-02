@@ -8,7 +8,7 @@ const executablePath = process.env.CHROME_PATH || (process.platform === "win32"
 const userId = "00000000-0000-0000-0000-000000000001";
 const taskId = "20000000-0000-0000-0000-000000000001";
 const today = new Date().toISOString().slice(0, 10);
-const profile = { id: userId, timezone: "UTC", streak: 1, xp: 11, coins: 600, freezes: 0, accent: null };
+const profile = { id: userId, timezone: "UTC", streak: 1, xp: 11, coins: 600, freezes: 0, accent: null, picture: null };
 const daysAgo = (days) => new Date(Date.now() - days * 86400000).toISOString().slice(0, 10);
 const ledger = [3, 2, 1].map((days, index) => ({ id: index + 1, user_id: userId, local_date: daysAgo(days),
   kind: "day_reward", xp_delta: 11 + index, coin_delta: 11 + index }));
@@ -70,6 +70,7 @@ const petRows = [
 ];
 const petCalls = [];
 const accentCalls = [];
+const pictureCalls = [];
 const petSwitches = [];
 const markCalls = [];
 const postponeCalls = [];
@@ -412,6 +413,7 @@ try {
     else if (name === "calendar_sources") data = calendarSources;
     else if (name === "push_preferences") data = notificationPreferences ? [notificationPreferences] : [];
     else if (name === "set_accent") { const body = request.postDataJSON(); accentCalls.push(body.p_color); data = { ...profile, accent: body.p_color }; }
+    else if (name === "set_picture") { const body = request.postDataJSON(); pictureCalls.push(body.p_species); profile.picture = body.p_species; data = { ...profile }; }
     else { console.error(`Unexpected mocked request: ${request.method()} ${url.pathname}${url.search}`); throw new Error(`Unexpected mocked request: ${request.method()} ${url.pathname}`); }
     await route.fulfill({ status: 200, headers, contentType: "application/json", body: JSON.stringify(data) });
   });
@@ -427,7 +429,7 @@ try {
     await sheet.getByRole("button", { name: "Close" }).click();
     await page.waitForFunction((count) => document.querySelectorAll("dialog[open]").length < count, open);
   };
-  await page.getByText("Level 1", { exact: true }).waitFor();
+  await page.locator(".me-level .level-line", { hasText: /^Level 1 · / }).waitFor();
   await page.getByText("Nothing on your list today.").waitFor();
   assert.deepEqual(await page.locator(".bottom-nav [data-tab]").evaluateAll((items) => items.map((item) => item.dataset.tab)),
     ["home", "tasks", "calendar", "shop"]);
@@ -563,22 +565,24 @@ try {
   await page.locator('dialog[aria-label="Pet"]').waitFor({ state: "detached" });
   await closeSheet();
   const heroQuest = page.locator('#home-panel .hero [data-quest="cat"]');
-  await heroQuest.getByText("Egg → Baby", { exact: true }).waitFor();
+  await heroQuest.getByText("Egg", { exact: true }).waitFor();
+  assert.equal(await heroQuest.getByText(/→/).count(), 0, "the next stage is only in the To reach list below");
   assert.match(await heroQuest.locator("strong").first().textContent(), /^Cat/, "the card is titled with the pet's name");
   await page.locator("#home-panel .hero").getByRole("button", { name: /^Cat \(Egg\), feeling/ }).waitFor();
   assert.doesNotMatch(await page.locator("#home-panel .level-line").textContent(), /Cat/, "the pet's name isn't repeated in the level line");
   assert.equal(await heroQuest.locator(".pet-avatar").count(), 0, "the egg isn't pictured twice");
   assert.equal(await page.locator("#home-panel .hero .pet-peek").count(), 0, "no species icon under the mood face");
   assert.equal(await page.locator(".app-header .avatar").textContent(), "🥚", "no hatched pet yet, so the profile picture is an egg");
-  assert.doesNotMatch(await page.locator("#home-panel .hero .speech").textContent(), /so far/, "today's count is only in the streak banner");
+  assert.equal(await page.locator("#home-panel .hero .speech").count(), 0, "no status message on the pet card");
   Object.assign(petRows.find((row) => row.user_id === userId && row.species_id === "cat"),
     { stage: 1, favorite: true, hatched_at: new Date().toISOString() });
   await page.evaluate(() => window.dispatchEvent(new Event("lifelock:refresh")));
   await page.getByText("🐣 Your Cat hatched! 🐱").waitFor();
   await page.locator("#home-panel .hero").getByRole("button", { name: /^Cat \(Baby\), feeling/ }).waitFor();
-  await heroQuest.getByText("Baby → Grown", { exact: true }).waitFor();
-  await page.waitForFunction(() => document.querySelector(".app-header .avatar")?.textContent === "🐱");
-  await page.locator("#home-panel .hero .speech").click();
+  await heroQuest.getByText("Baby", { exact: true }).waitFor();
+  await page.locator("#home-panel .hero").getByText("To reach Grown").waitFor();
+  assert.equal(await page.locator(".app-header .avatar").textContent(), "🥚", "hatching doesn't change the picture until you pick a pet");
+  await page.locator("#home-panel .hero .hero-goals").click();
   const petSheet = page.locator('dialog[aria-label="Pet"]');
   await petSheet.getByRole("heading", { name: "Cat" }).waitFor();
   await petSheet.getByRole("button", { name: "Close" }).click();
@@ -589,6 +593,9 @@ try {
   await rivalry.getByText("⚔️ Rivalry").waitFor();
   await rivalry.getByLabel(/^XP earned: you .*, Partner 50$/).waitFor();
   await rivalry.getByLabel(/^Pets hatched \(not scored\): you 1, Partner 1$/).waitFor();
+  await rivalry.getByLabel(/^Sleep goal hit: you \d+ days?, Partner \d+ days?$/).waitFor();
+  await rivalry.getByLabel(/^Screen time goal: you (≤ \S.*|not set), Partner (≤ \S.*|not set)$/).waitFor();
+  await rivalry.getByLabel(/^Steps goal: you ([\d,]+|not set), Partner ([\d,]+|not set)$/).waitFor();
   await rivalry.getByRole("button", { name: "Month", exact: true }).click();
   await rivalry.getByLabel(/^This month: you \d+, Partner \d+$/).waitFor();
   assert.equal(await rivalry.locator(".rivalry-card").evaluate((node) => getComputedStyle(node).getPropertyValue("--partner").trim()),
@@ -748,8 +755,11 @@ try {
   assert.equal(await homePanel.locator(".hero [data-quest]").count(), 1, "the pet's info sits inside the top card");
   assert.equal(await homePanel.locator(".hero .hero-goals .hero-goal").count() > 0, true, "upgrade goals are listed under the pet");
   assert.equal(await homePanel.locator('.hero [data-open="compendium"]').count(), 1, "the compendium opens from the top card");
+  const [goalsBox, compendiumBox] = await Promise.all([homePanel.locator(".hero .hero-goals").boundingBox(), homePanel.locator('.hero [data-open="compendium"]').boundingBox()]);
+  assert.ok(Math.abs(goalsBox.y - compendiumBox.y) < 2 && compendiumBox.x > goalsBox.x + goalsBox.width - 1 && compendiumBox.width < goalsBox.width,
+    "the smaller compendium button sits beside the upgrade requirements");
   const meLevel = homePanel.locator(".me-level");
-  assert.match(await meLevel.textContent(), /^🐱Level \d+ · ⭐ [\d,]+ XP total/, "your level, total XP and picture sit above the coins");
+  assert.match(await meLevel.textContent(), /^🐱.+Level \d+ · 🏆 Best \d+ · ⭐ [\d,]+ XP/, "your name, level, best streak and total XP sit above the coins");
   assert.equal(await meLevel.evaluate((node) => node.nextElementSibling.className), "stat-row");
   assert.equal(await homePanel.locator("section.hero ~ section.group h3", { hasText: "🥚" }).count(), 0, "no separate egg card");
   await page.locator('[data-tab="calendar"]').click();
@@ -1000,7 +1010,31 @@ try {
   await calendarPanel.getByRole("button", { name: "Month", exact: true }).click();
   await page.getByRole("button", { name: "Settings", exact: true }).click();
   await sheet.getByText("Your deadlines use UTC.").waitFor();
+  await sheet.getByText("Change time zone").click();
+  assert.equal(await sheet.getByLabel("Time zone", { exact: true }).evaluate((node) => [node.tagName, node.value].join(" ")), "SELECT UTC");
+  assert.ok(await sheet.getByLabel("Time zone", { exact: true }).locator('option[value="America/Los_Angeles"]').count(), "time zones are picked from a list");
+  assert.equal(await sheet.locator('#goal-settings [data-metric="water"] #water-settings').count(), 1, "the water recommendation lives in the Goals water row");
+  await sheet.getByText("Reorder sections").click();
+  await sheet.getByRole("button", { name: "Move 🐾 Pet down" }).click();
+  assert.match(await page.locator("#home-panel > :first-child").getAttribute("class"), /^streak-banner/, "Home follows the chosen order");
+  assert.deepEqual(JSON.parse(await page.evaluate((id) => localStorage.getItem(`lifelock:home-order:${id}`), userId)).slice(0, 2), ["streak", "pet"]);
+  await sheet.getByRole("button", { name: "Reset to default" }).click();
+  assert.match(await page.locator("#home-panel > :first-child").getAttribute("class"), /^hero/);
+  assert.equal(await sheet.getByRole("button", { name: "Use Egg as your profile picture" }).getAttribute("aria-pressed"), "true");
+  await sheet.getByRole("button", { name: "Use Mochi as your profile picture" }).click();
+  await page.waitForFunction(() => document.querySelector(".app-header .avatar .pfp-face")?.textContent === "🐱");
+  assert.deepEqual(pictureCalls, ["cat"]);
   assert.equal(await sheet.getByRole("button", { name: "Use Mochi as your profile picture" }).getAttribute("aria-pressed"), "true");
+  assert.equal(await page.locator(".app-header .avatar .pfp-badge").count(), 0, "a baby pet has no badge");
+  petRows.find((row) => row.user_id === userId && row.species_id === "cat").stage = 3;
+  await page.evaluate(() => window.dispatchEvent(new Event("lifelock:refresh")));
+  await page.waitForFunction(() => document.querySelector(".app-header .avatar .pfp-badge")?.textContent === "👑");
+  const [face, avatarBox] = await Promise.all([page.locator(".app-header .avatar .pfp-face").boundingBox(), page.locator(".app-header .avatar").boundingBox()]);
+  assert.ok(Math.abs((face.x + face.width / 2) - (avatarBox.x + avatarBox.width / 2)) < 1.5, "the emoji is centered horizontally");
+  assert.ok(Math.abs((face.y + face.height / 2) - (avatarBox.y + avatarBox.height / 2)) < 1.5, "the emoji is centered vertically");
+  petRows.find((row) => row.user_id === userId && row.species_id === "cat").stage = 1;
+  await page.evaluate(() => window.dispatchEvent(new Event("lifelock:refresh")));
+  await page.locator(".app-header .avatar .pfp-badge").waitFor({ state: "detached" });
   const accentSaved = page.waitForResponse((response) => response.url().endsWith("/rpc/set_accent"));
   await sheet.getByRole("button", { name: "Rose accent" }).click();
   assert.equal(await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--accent").trim()), "#ff6b9a");

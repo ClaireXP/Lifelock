@@ -117,12 +117,21 @@ export function petSubtitle(species, row, { stage = row?.stage ?? 0, xp = null }
   return [row?.nickname ? species.name : "", STAGES[stage], xp != null ? `Lv ${levelForXp(xp)}` : ""].filter(Boolean).join(" · ");
 }
 
-// Profile picture: the favorite hatched pet, or an egg before the first hatch.
-export function profilePet(pets) {
-  const favorite = pets?.favorite;
-  return favorite?.species && favorite.row?.stage >= 1
-    ? { emoji: favorite.species.emoji, label: favorite.row?.nickname ? `${favorite.row.nickname} the ${favorite.species.name}` : `the ${favorite.species.name}` }
-    : { emoji: "🥚", label: "an egg" };
+// Profile picture: the hatched pet picked in Settings, or an egg (the default). Grown pets get a
+// star badge and legendary ones a crown.
+export const STAGE_BADGES = { 2: "⭐", 3: "👑" };
+export function profilePet(pets, speciesId) {
+  const row = speciesId ? pets?.pet(speciesId) : null;
+  const species = row?.stage >= 1 ? pets.speciesById(speciesId) : null;
+  if (!species) return { emoji: "🥚", label: "an egg", badge: null };
+  const name = row.nickname ? `${row.nickname} the ${species.name}` : `the ${species.name}`;
+  return { emoji: species.emoji, label: `${name} (${STAGES[row.stage]})`, badge: STAGE_BADGES[row.stage] ?? null };
+}
+
+// The picture's emoji plus its stage badge, for a round avatar.
+export function pfpContent(pfp) {
+  return [element("span", { className: "pfp-face" }, pfp.emoji),
+    pfp.badge ? element("span", { className: "pfp-badge", "aria-hidden": "true" }, pfp.badge) : null].filter(Boolean);
 }
 
 // Helpers over store.data.pets.

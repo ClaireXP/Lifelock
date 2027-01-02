@@ -199,7 +199,7 @@ export function waterSettingsCard(store) {
     customToggle.hidden = locked != null;
     if (locked != null) {
       customRow.hidden = true;
-      lockNote.textContent = `🔒 Your goal is locked at ${cupsLabel(locked)}. Change it in Goals above (admin password).`;
+      lockNote.textContent = `🔒 Your goal is locked at ${cupsLabel(locked)}. Use “Change” above to edit it (admin password).`;
       save.textContent = "Save weight & height";
       status.textContent = `Your goal is ${cupsLabel(locked)} a day.`;
     } else {
@@ -284,10 +284,9 @@ export function waterSettingsCard(store) {
 
   drawUnits();
   drawRecommendation();
-  const card = element("div", { className: "card", id: "water-settings" },
-    element("h3", {}, "💧 Water"),
+  const card = element("div", { className: "water-goal-panel", id: "water-settings" },
     status,
-    element("details", { className: "more" }, element("summary", {}, "Weight, height & goal"),
+    element("details", { className: "more" }, element("summary", {}, "Weight, height & recommended goal"),
       element("p", { className: "muted tiny" }, "Only you can see your weight and height. Your partner sees your daily goal and progress."),
       form));
 

@@ -5,7 +5,8 @@ import { calendarSettingsCard } from "./calendar-settings-ui.js";
 import { goalSettingsCard } from "./goals-ui.js";
 import { waterSettingsCard } from "./water-ui.js";
 import { namesCard } from "./names-ui.js";
-import { petLabel, petState, profilePet } from "./pets-ui.js";
+import { petLabel, petState, pfpContent, profilePet } from "./pets-ui.js";
+import { HOME_SECTIONS, homeOrder, saveHomeOrder } from "./home-order.js";
 import { clockValueToLead, leadToClockValue } from "./task-model.js";
 import { isBirthday } from "./planner.js";
 
@@ -196,11 +197,27 @@ export function mountSettings(container, store, calendarSync) {
         if (error) throw error;
       } catch (error) { notify(errorMessage(error), true); }
     }, "button secondary"));
-  const timezone = element("input", { type: "text", required: "", placeholder: "America/Los_Angeles" });
+  const timezone = element("select", { required: "", "aria-label": "Time zone" });
+  const fillZones = (selected) => {
+    const zones = new Set(typeof Intl.supportedValuesOf === "function" ? Intl.supportedValuesOf("timeZone") : []);
+    for (const zone of ["UTC", Intl.DateTimeFormat().resolvedOptions().timeZone, selected]) if (zone) zones.add(zone);
+    const offset = (zone) => {
+      try {
+        return new Intl.DateTimeFormat("en-US", { timeZone: zone, timeZoneName: "shortOffset" })
+          .formatToParts(new Date()).find((part) => part.type === "timeZoneName")?.value ?? "";
+      } catch { return ""; }
+    };
+    timezone.replaceChildren(...[...zones].sort().map((zone) => {
+      const name = offset(zone);
+      return element("option", { value: zone }, `${zone.replace(/_/g, " ")}${name ? ` (${name})` : ""}`);
+    }));
+    if (selected) timezone.value = selected;
+  };
+  fillZones(Intl.DateTimeFormat().resolvedOptions().timeZone);
   const timezoneStatus = element("p", { className: "muted small", role: "status" }, "Loading your time zone…");
   const timezoneSave = element("button", { className: "button", type: "submit" }, "Save time zone");
   const timezoneForm = element("form", { className: "formbox settings-form" },
-    element("label", {}, "IANA time zone", timezone), timezoneSave);
+    element("label", {}, "Time zone", timezone), timezoneSave);
   timezoneForm.addEventListener("submit", async (event) => {
     event.preventDefault();
     timezoneSave.disabled = true;
@@ -267,7 +284,38 @@ export function mountSettings(container, store, calendarSync) {
   const appearance = element("div", { className: "card" },
     element("h3", {}, "Accent color"),
     element("p", { className: "muted small" }, "Your partner sees it on your cards too."), swatches);
-  // Profile picture: pick any hatched pet (this is the same as the favorite companion).
+  // Home layout: move sections up or down; saved on this device.
+  const orderList = element("div", { className: "list-card home-order" });
+  const drawOrder = () => {
+    const order = homeOrder(store.user.id);
+    orderList.replaceChildren(...order.map((id, index) => {
+      const label = HOME_SECTIONS.find((section) => section.id === id).label;
+      const move = (delta) => {
+        const next = [...order];
+        [next[index], next[index + delta]] = [next[index + delta], next[index]];
+        saveHomeOrder(store.user.id, next);
+        drawOrder();
+        orderList.querySelector(`[data-section="${id}"] [data-move="${delta}"]:not([disabled])`)?.focus();
+      };
+      const up = button("↑", () => move(-1), "button secondary small-button");
+      const down = button("↓", () => move(1), "button secondary small-button");
+      up.dataset.move = "-1";
+      down.dataset.move = "1";
+      up.setAttribute("aria-label", `Move ${label} up`);
+      down.setAttribute("aria-label", `Move ${label} down`);
+      up.disabled = index === 0;
+      down.disabled = index === order.length - 1;
+      return element("div", { className: "row home-order-row", "data-section": id },
+        element("span", { className: "grow" }, label), up, down);
+    }));
+  };
+  drawOrder();
+  const layout = element("div", { className: "card", id: "home-layout" },
+    element("h3", {}, "Home layout"),
+    element("p", { className: "muted small" }, "Choose the order of the sections on Home. Saved on this device."),
+    element("details", { className: "more" }, element("summary", {}, "Reorder sections"), orderList,
+      button("Reset to default", () => { saveHomeOrder(store.user.id, null); drawOrder(); }, "link-button")));
+  // Profile picture: an egg by default; each hatched pet unlocks as a choice.
   const pfpChoices = element("div", { className: "pfp-choices" });
   const pfpNote = element("p", { className: "muted small" });
   const picture = element("div", { className: "card", id: "picture-settings" },
@@ -275,32 +323,36 @@ export function mountSettings(container, store, calendarSync) {
   function drawPicture(data) {
     if (!data.pets?.ready) { pfpNote.textContent = "Loading your pets…"; pfpChoices.replaceChildren(); return; }
     const pets = petState(store);
-    const current = profilePet(pets);
+    const chosen = data.profiles.find((item) => item.id === store.user.id)?.picture ?? null;
+    const current = profilePet(pets, chosen);
+    const selected = chosen && current.emoji !== "🥚" ? chosen : null;
     pfpNote.textContent = pets.hatched.length
-      ? `You're ${current.label}. Your partner sees it too.`
-      : "You're an egg 🥚 until your first pet hatches. Then you can pick any hatched pet here.";
-    pfpChoices.replaceChildren(...pets.hatched.map((row) => {
-      const species = pets.speciesById(row.species_id);
-      if (!species) return null;
-      const label = petLabel(species, row);
+      ? `You're ${current.label}. Every pet you hatch unlocks here; grown pets get a ⭐ and legendary ones a 👑.`
+      : "You're an egg 🥚 for now. Every pet you hatch unlocks here as a picture.";
+    const choose = (speciesId, label, emoji) => {
+      const pfp = profilePet(pets, speciesId);
       const choice = button("", async () => {
-        if (row.favorite) return;
+        if (selected === speciesId) return;
         choice.disabled = true;
-        await store.mutate("set_favorite_pet", { p_species: species.id }, `${species.emoji} ${label} is your profile picture now.`);
+        await store.mutate("set_picture", { p_species: speciesId }, `${emoji} ${label} is your profile picture now.`);
         choice.disabled = false;
       }, "pfp-choice");
-      choice.append(element("span", { className: "pfp-emoji", "aria-hidden": "true" }, species.emoji), element("span", { className: "tiny" }, label));
+      choice.append(element("span", { className: "pfp-emoji", "aria-hidden": "true" }, ...pfpContent(pfp)), element("span", { className: "tiny" }, label));
       choice.setAttribute("aria-label", `Use ${label} as your profile picture`);
-      choice.setAttribute("aria-pressed", String(Boolean(row.favorite)));
+      choice.setAttribute("aria-pressed", String(selected === speciesId));
       return choice;
+    };
+    pfpChoices.replaceChildren(choose(null, "Egg", "🥚"), ...pets.hatched.map((row) => {
+      const species = pets.speciesById(row.species_id);
+      return species ? choose(species.id, petLabel(species, row), species.emoji) : null;
     }).filter(Boolean));
   }
   const stopPicture = store.subscribe(drawPicture);
   const calendars = calendarSettingsCard(store, calendarSync);
-  const goals = goalSettingsCard(store);
   const water = waterSettingsCard(store);
+  const goals = goalSettingsCard(store, { waterPanel: water });
   const names = namesCard(store);
-  container.replaceChildren(names.card, picture, appearance, goals.card, water, calendars.card, reminders, profile, account);
+  container.replaceChildren(names.card, picture, appearance, layout, goals.card, calendars.card, reminders, profile, account);
   const detectedZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
   if (detectedZone) {
     supabase.rpc("bootstrap_profile", { p_timezone: detectedZone }).single().then(({ data, error }) => {
@@ -310,7 +362,7 @@ export function mountSettings(container, store, calendarSync) {
         notify(errorMessage(error), true);
         return;
       }
-      timezone.value = data.timezone;
+      fillZones(data.timezone);
       timezoneStatus.textContent = `Your deadlines use ${data.timezone}.`;
     });
   } else {

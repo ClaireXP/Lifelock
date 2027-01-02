@@ -1,5 +1,5 @@
 import { partnerStyle } from "./accent.js";
-import { dayHit, METRICS, periodBounds } from "./goals.js";
+import { dayHit, formatMetric, METRICS, periodBounds } from "./goals.js";
 import { addDays } from "./health.js";
 import { petState } from "./pets-ui.js";
 import { button, element } from "./ui.js";
@@ -8,11 +8,18 @@ const PERIOD_KEY = "lifelock:rivalry-period";
 const inRange = (date, { start, end }) => date >= start && date < end;
 const sum = (rows, pick) => rows.reduce((total, row) => total + Number(pick(row) || 0), 0);
 
+// Current daily target for a member; water falls back to the water settings like the water sheet does.
+export function currentGoal(data, userId, metric) {
+  const target = data.goals?.targets?.find((row) => row.user_id === userId && row.metric === metric)?.daily_target;
+  if (target != null) return Number(target);
+  const cups = metric === "water" ? data.water.settings?.find((row) => row.user_id === userId)?.goal_cups : null;
+  return cups != null ? Number(cups) : null;
+}
+
 // Average share of each day's own water goal (capped at 100% a day) over the period so far,
 // so someone with a bigger goal doesn't win just by drinking more cups.
 export function waterGoalPercent(data, userId, rows, range, today) {
-  const fallback = Number(data.goals?.targets?.find((row) => row.user_id === userId && row.metric === "water")?.daily_target
-    ?? data.water.settings?.find((row) => row.user_id === userId)?.goal_cups ?? 8);
+  const fallback = currentGoal(data, userId, "water") ?? 8;
   const last = today < range.end ? today : addDays(range.end, -1);
   let days = 0;
   let share = 0;
@@ -41,9 +48,13 @@ export function rivalryScores(data, userId, period, today) {
     tasks: mine(data.completions).filter((row) => row.completed !== false).length,
     water: waterGoalPercent(data, userId, water, range, today),
     steps: sum(health, (row) => row.steps),
+    sleep: health.filter((row) => dayHit("sleep", row)).length,
+    screen: health.filter((row) => dayHit("screen", row)).length,
     pets: hatched,
   };
 }
+
+const days = (n) => `${n} day${n === 1 ? "" : "s"}`;
 
 const CATEGORIES = [
   { id: "xp", icon: "⭐", label: "XP earned", format: (n) => n.toLocaleString() },
@@ -51,6 +62,8 @@ const CATEGORIES = [
   { id: "tasks", icon: "✅", label: "Tasks done", format: (n) => n.toLocaleString() },
   { id: "water", icon: "💧", label: "Water goal", format: (n) => `${n}%` },
   { id: "steps", icon: "👟", label: "Steps", format: (n) => n.toLocaleString() },
+  { id: "sleep", icon: "😴", label: "Sleep goal hit", format: days },
+  { id: "screen", icon: "📱", label: "Screen goal hit", format: days },
   { id: "pets", icon: "🐣", label: "Pets hatched", format: (n) => n.toLocaleString(), scored: false },
 ];
 
@@ -113,7 +126,23 @@ export function rivalryCard(store) {
         petsReady ? element("div", { className: "versus-row pets-total" },
           element("span", { className: "versus-value" }, `${yourPets.hatched.length} · 🌟${yourPets.legendary.length}`),
           element("span", { className: "versus-label center muted small" }, "🐾 Collection (all time)"),
-          element("span", { className: "versus-value right" }, `${theirPets.hatched.length} · 🌟${theirPets.legendary.length}`)) : null)]
+          element("span", { className: "versus-value right" }, `${theirPets.hatched.length} · 🌟${theirPets.legendary.length}`)) : null,
+        element("div", { className: "goal-compare" },
+          element("p", { className: "muted small center" }, "🎯 Daily goals"),
+          ...METRICS.map((metric) => {
+            const show = (id) => {
+              const goal = currentGoal(data, id, metric.id);
+              if (goal == null) return "not set";
+              const value = formatMetric(metric.id, goal);
+              return metric.id === "screen" ? `≤ ${value}` : metric.id === "sleep" ? `${value}+` : value;
+            };
+            const mine = show(store.user.id);
+            const theirs = show(partner.id);
+            return element("div", { className: "versus-row goal-row", "aria-label": `${metric.label} goal: you ${mine}, ${name} ${theirs}` },
+              element("span", { className: "versus-value" }, mine),
+              element("span", { className: "versus-label center muted small" }, `${metric.icon} ${metric.label}`),
+              element("span", { className: "versus-value right" }, theirs));
+          })))]
       .filter(Boolean));
   }
 
