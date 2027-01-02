@@ -252,8 +252,6 @@ dialog.sheet::backdrop { background: rgba(0, 0, 0, .55); }
 .partner-avatar.pet-pfp { font-size: 1.9rem; line-height: 1; }
 .avatar, .partner-avatar { line-height: 1; }
 .avatar.pet-pfp, .partner-avatar.pet-pfp { background: rgba(255, 255, 255, .04); box-shadow: inset 0 0 0 2px var(--accent); }
-/* Windows' emoji glyphs sit low in their line box; lift them to the visual center there only. */
-.emoji-sits-low .avatar.pet-pfp, .emoji-sits-low .partner-avatar.pet-pfp { padding-bottom: .1em; box-sizing: border-box; }
 .partner-pet { display: grid; gap: 6px; padding-top: 10px; border-top: 1px solid rgba(255, 255, 255, .1); }
 .partner-pet .group-head { margin: 0; }
 .partner-pet-title { text-transform: uppercase; letter-spacing: .06em; }

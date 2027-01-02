@@ -15,8 +15,6 @@ import { button, element, errorMessage } from "./ui.js";
 import "./style.css";
 
 applyAccent();
-// Windows' emoji font draws glyphs low in their box; other platforms (e.g. Apple's) are already centered.
-if (/Windows/i.test(navigator.userAgent)) document.documentElement.classList.add("emoji-sits-low");
 
 const root = document.querySelector("#app");
 const baseUrl = new URL(import.meta.env.BASE_URL, location.origin);

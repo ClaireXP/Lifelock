@@ -128,9 +128,36 @@ export function profilePet(pets, speciesId) {
   return { emoji: species.emoji, label: `${name} (${STAGES[row.stage]})`, badge: STAGE_BADGES[row.stage] ?? null };
 }
 
+// How far (in em) to nudge an emoji down so its drawn shape, not its font box, sits at the center of a
+// line-height:1 box. Emoji fonts draw glyphs at different heights (on Windows an egg sits high and a
+// turtle low), so one fixed offset can't center them all. Measured once per emoji with a canvas.
+const inkShifts = new Map();
+export function emojiInkShift(emoji) {
+  if (inkShifts.has(emoji)) return inkShifts.get(emoji);
+  let shift = 0;
+  try {
+    const context = document.createElement("canvas").getContext("2d");
+    context.font = `100px ${getComputedStyle(document.body).fontFamily}`;
+    const metrics = context.measureText(emoji);
+    const { fontBoundingBoxAscent: ascent, fontBoundingBoxDescent: descent,
+      actualBoundingBoxAscent: inkAscent, actualBoundingBoxDescent: inkDescent } = metrics;
+    if ([ascent, descent, inkAscent, inkDescent].every(Number.isFinite) && inkAscent + inkDescent > 0) {
+      shift = Math.max(-0.2, Math.min(0.2, ((descent - ascent) + (inkAscent - inkDescent)) / 200));
+    }
+  } catch { /* no canvas: leave it where the font puts it */ }
+  inkShifts.set(emoji, shift);
+  return shift;
+}
+
+// An avatar's emoji, nudged so it looks centered in its circle.
+export function pfpFace(emoji) {
+  const shift = emojiInkShift(emoji);
+  return element("span", { className: "pfp-face", style: shift ? `transform:translateY(${shift.toFixed(3)}em)` : "" }, emoji);
+}
+
 // The picture's emoji plus its stage badge, for a round avatar.
 export function pfpContent(pfp) {
-  return [element("span", { className: "pfp-face" }, pfp.emoji),
+  return [pfpFace(pfp.emoji),
     pfp.badge ? element("span", { className: "pfp-badge", "aria-hidden": "true" }, pfp.badge) : null].filter(Boolean);
 }
 

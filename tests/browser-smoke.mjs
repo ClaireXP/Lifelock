@@ -1127,15 +1127,39 @@ try {
   await page.evaluate(() => window.dispatchEvent(new Event("lifelock:refresh")));
   await page.waitForFunction(() => document.querySelector(".app-header .avatar .pfp-badge")?.textContent === "👑");
   await shootAvatar("pfp-legendary");
-  const [face, avatarBox] = await Promise.all([page.locator(".app-header .avatar .pfp-face").boundingBox(), page.locator(".app-header .avatar").boundingBox()]);
-  assert.ok(Math.abs((face.x + face.width / 2) - (avatarBox.x + avatarBox.width / 2)) < 1.5, "the emoji is centered horizontally");
-  // Windows' emoji ink sits low in its line box, so there the box is lifted ~0.11em (measured: the ink then lands
-  // on the circle's center). Apple's emoji are already centered and stay put.
-  const lift = (avatarBox.y + avatarBox.height / 2) - (face.y + face.height / 2);
-  if (await page.evaluate(() => document.documentElement.classList.contains("emoji-sits-low"))) {
-    assert.ok(lift > 1.5 && lift < 4, `the emoji is lifted to look centered vertically on Windows (lift ${lift})`);
-  } else {
-    assert.ok(Math.abs(lift) < 1.5, `the emoji is centered vertically (lift ${lift})`);
+  // The drawn emoji (not just its font box) lands on the circle's center, whatever the emoji font.
+  const inkOffset = async (selector) => {
+    const hide = await page.addStyleTag({ content: `dialog[open], dialog::backdrop { visibility: hidden !important; }
+      ${selector} { background: #000 !important; box-shadow: none !important; } ${selector} .pfp-badge { visibility: hidden !important; }` });
+    const png = (await page.locator(selector).screenshot()).toString("base64");
+    await hide.evaluate((node) => node.remove());
+    return page.evaluate(async (src) => {
+      const image = new Image();
+      image.src = `data:image/png;base64,${src}`;
+      await image.decode();
+      const canvas = Object.assign(document.createElement("canvas"), { width: image.width, height: image.height });
+      const context = canvas.getContext("2d");
+      context.drawImage(image, 0, 0);
+      const { data } = context.getImageData(0, 0, image.width, image.height);
+      let top = image.height; let bottom = -1; let left = image.width; let right = -1;
+      for (let y = 0; y < image.height; y += 1) {
+        for (let x = 0; x < image.width; x += 1) {
+          const i = (y * image.width + x) * 4;
+          if (data[i] + data[i + 1] + data[i + 2] > 60) {
+            top = Math.min(top, y); bottom = Math.max(bottom, y); left = Math.min(left, x); right = Math.max(right, x);
+          }
+        }
+      }
+      return { x: (left + right) / 2 - (image.width - 1) / 2, y: (top + bottom) / 2 - (image.height - 1) / 2, size: image.height };
+    }, png);
+  };
+  for (const [label, picture, emoji] of [["cat", null, "🐱"], ["egg", "Egg", "🥚"], ["cat", "Mochi", "🐱"]]) {
+    if (picture) {
+      await sheet.getByRole("button", { name: `Use ${picture} as your profile picture` }).click();
+      await page.waitForFunction((face) => document.querySelector(".app-header .avatar .pfp-face")?.textContent === face, emoji);
+    }
+    const offset = await inkOffset(".app-header .avatar");
+    assert.ok(Math.abs(offset.x) <= 1.5 && Math.abs(offset.y) <= 1.5, `the ${label} is centered in its circle (${JSON.stringify(offset)})`);
   }
   petRows.find((row) => row.user_id === userId && row.species_id === "cat").stage = 1;
   await page.evaluate(() => window.dispatchEvent(new Event("lifelock:refresh")));

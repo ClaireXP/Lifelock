@@ -6,7 +6,7 @@ import { offersCard } from "./offers-ui.js";
 import { addDays } from "./health.js";
 import { HOME_ORDER_EVENT, homeOrder } from "./home-order.js";
 import { nextMilestone, STREAK_MILESTONES, unseenMilestones } from "./milestones.js";
-import { openCompendium, openSpecies, petAvatar, petLabel, petState, petSubtitle, levelChip, questCard, questInfo, speciesTags, STAGES, timedChip } from "./pets-ui.js";
+import { openCompendium, openSpecies, petAvatar, petLabel, petState, petSubtitle, pfpFace, levelChip, questCard, questInfo, speciesTags, STAGES, timedChip } from "./pets-ui.js";
 import { rivalryCard } from "./rivalry-ui.js";
 import { CRITERIA, STREAK_NEEDS, streakDays, tierReward, todayCriteria } from "./streak-tiers.js";
 import { splitAgenda, todayAgenda } from "./task-model.js";
@@ -285,7 +285,7 @@ export function mountHome(container, store, { goTo, openCheckIn }) {
       return element("div", { className: "card partner-card together", style: accentStyle(profile.accent) },
         element("div", { className: "partner-row" },
           element("span", { className: `partner-avatar${pfp ? " pet-pfp" : ""}`, role: "img", "aria-label": pfp ? `${name}'s pet: ${pfp.label}` : name },
-            pfp ? pfp.emoji : [...name][0].toUpperCase()),
+            pfp ? pfpFace(pfp.emoji) : [...name][0].toUpperCase()),
           element("div", { className: "grow" },
             element("h3", { className: "partner-name" }, name),
             element("p", { className: "muted small partner-stats" },
