@@ -1,4 +1,4 @@
-import { currentAccent } from "./accent.js";
+import { ACCENTS, currentAccent, normalizeColor } from "./accent.js";
 import { chart, sparkline } from "./charts.js";
 import { levelProgress } from "./creature.js";
 import { formatDuration } from "./health.js";
@@ -191,6 +191,12 @@ const CARDS = [
   } },
 ];
 
+// Your partner's own accent, unless it matches yours; then the first preset that doesn't.
+function partnerColorFor(theirs, mine) {
+  const color = normalizeColor(theirs) || ACCENTS[0].color;
+  return color !== mine ? color : ACCENTS.find((item) => item.color !== mine).color;
+}
+
 function loadHidden() {
   try { return new Set(JSON.parse(localStorage.getItem(HIDDEN_KEY)) || []); }
   catch { return new Set(); }
@@ -221,7 +227,7 @@ export function mountStats(container, store, isVisible) {
     const accent = currentAccent();
     return { data, userId: user.id, accent, partner,
       partnerId: partner?.id, partnerName: partner ? store.nameFor(partner.id) : "",
-      partnerColor: accent === "#f5b942" ? "#ff6b9a" : "#f5b942",
+      partnerColor: partnerColorFor(partner?.accent, accent),
       dates: dateRange(data.state.local_date, range) };
   }
 

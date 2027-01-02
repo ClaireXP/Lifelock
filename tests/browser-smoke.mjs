@@ -1074,7 +1074,9 @@ try {
   await shootAvatar("pfp-legendary");
   const [face, avatarBox] = await Promise.all([page.locator(".app-header .avatar .pfp-face").boundingBox(), page.locator(".app-header .avatar").boundingBox()]);
   assert.ok(Math.abs((face.x + face.width / 2) - (avatarBox.x + avatarBox.width / 2)) < 1.5, "the emoji is centered horizontally");
-  assert.ok(Math.abs((face.y + face.height / 2) - (avatarBox.y + avatarBox.height / 2)) < 1.5, "the emoji is centered vertically");
+  // Emoji ink sits low in its line box, so the box is lifted ~0.11em (measured: ink then lands on the circle's center).
+  const lift = (avatarBox.y + avatarBox.height / 2) - (face.y + face.height / 2);
+  assert.ok(lift > 1.5 && lift < 4, `the emoji is lifted to look centered vertically (lift ${lift})`);
   petRows.find((row) => row.user_id === userId && row.species_id === "cat").stage = 1;
   await page.evaluate(() => window.dispatchEvent(new Event("lifelock:refresh")));
   await page.locator(".app-header .avatar .pfp-badge").waitFor({ state: "detached" });
