@@ -111,14 +111,14 @@ The Rivalry card on Home compares you and your partner for this **Week** or **Mo
 
 - **🤝 Team challenge** (Home): one shared goal a week, picked at random each Monday (never the same as last week) from water, steps, sleep, tasks, streak, screen time and perfect days. Only finished days count. When you've both made it, each of you claims +25 XP and 25 coins (claimable for about 3 weeks).
 - **🎂 Coming up** (Home): birthdays and anniversaries from your synced calendars in the next 28 days, with a gift reminder inside 2 weeks. Tap one to hide it as **Not a birthday** (also drops the 🎂 in the calendar), **Duplicate** or **Not relevant**; **Hidden (n)** lets you show it again. Hiding is per device and matches the title, so yearly repeats stay hidden.
-- **🏆 Weekly & monthly recaps** (Home): last week's (or this week's on Sunday) and last month's XP, coins, goals, tasks and winner stay at the top until you tap **Got it**, then move to **📜 Activity** at the bottom of Home (last 12 weeks and 2 months). A push arrives Sunday 7 PM if **Weekly recap** notifications are on.
+- **🏆 Weekly & monthly recaps** (Home): last week's (or this week's on Sunday) and last month's XP, coins, goals, tasks, best day, pets hatched and winner stay at the top until you tap **Got it**, then move to **📜 Activity** at the bottom of Home (last 12 weeks and 2 months). A push arrives Sunday 7 PM if **Weekly recap** notifications are on.
 - **📜 Activity** (Home, bottom): a day-by-day log of XP and coins — tasks, goals, streak rewards and milestones, kudos, purchases and hatches.
 
 Every notification type (including **Task requests & replies** and **Kudos & cheers**) can be switched off in **Settings → Notifications**. Completing, unchecking, count changes and deleting a task show an **Undo** toast (deleted tasks can be restored for 15 minutes).
 
 ## Admin, keepalive and backups
 
-**Settings → Admin** shows the database and push-schema versions, whether the schedulers exist and when the last keepalive ping arrived, and has **Download backup (JSON)** for a quick copy of everything your account can read. If the database is behind the app, a banner at the top of the app links there.
+**Settings → Admin** shows the database and push-schema versions, whether the schedulers exist and when the last keepalive ping arrived, and has **Download backup (JSON)** for a quick copy of everything your account can read. **Error log** lists app crashes and load failures on that device (the last 30; nothing is sent anywhere) with **Copy** and **Clear**. If the database is behind the app, a banner at the top of the app links there.
 
 - **Keepalive**: `.github/workflows/keepalive.yml` pings Supabase every 3 days so the free project isn't paused. It uses the existing `VITE_SUPABASE_URL`/`VITE_SUPABASE_ANON_KEY` repository variables; nothing to set up.
 - **Weekly encrypted backups** (optional): `.github/workflows/backup.yml` runs `pg_dump` every Sunday and uploads an encrypted artifact (kept 90 days). Add two repository **secrets**: `SUPABASE_DB_URL` (Supabase → Connect → Session pooler connection string, with your database password) and `BACKUP_PASSPHRASE` (any long passphrase; store it somewhere safe). Without them the workflow just skips. To restore: download the artifact, then `gpg -d lifelock-*.sql.gz.gpg | gunzip > backup.sql`.

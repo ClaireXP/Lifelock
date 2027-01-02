@@ -151,7 +151,12 @@ export function recapFor(data, userId, partnerId, period) {
     const streakDays = (data.dayResults || []).filter((row) => row.user_id === id && row.outcome === "rewarded" && inPeriod(row, period)).length;
     const coins = (data.ledger || []).filter((row) => row.user_id === id && inPeriod(row, period))
       .reduce((total, row) => total + Math.max(0, Number(row.coin_delta) || 0), 0);
-    return { ...scores, streakDays, coins };
+    // Best day: most goals hit, then most XP, then the earliest.
+    const best = (data.dayResults || []).filter((row) => row.user_id === id && inPeriod(row, period) && Number(row.snapshot?.hits) > 0)
+      .sort((a, b) => Number(b.snapshot.hits) - Number(a.snapshot.hits) || Number(b.xp_awarded || 0) - Number(a.xp_awarded || 0)
+        || a.local_date.localeCompare(b.local_date))[0];
+    const bestDay = best ? { date: best.local_date, hits: Number(best.snapshot.hits) } : null;
+    return { ...scores, streakDays, coins, bestDay, hatched: scores.pets };
   };
   const you = person(userId);
   const them = partnerId ? person(partnerId) : null;
@@ -179,8 +184,13 @@ export function summaryContent(store, data, period) {
       line("✅", "Tasks done", you.tasks, them?.tasks),
       line("🎯", "Goals hit", you.goals, them?.goals),
       line("⭐", "XP earned", you.xp.toLocaleString(), them?.xp.toLocaleString()),
-      line("🪙", "Coins earned", you.coins.toLocaleString(), them?.coins.toLocaleString())));
+      line("🪙", "Coins earned", you.coins.toLocaleString(), them?.coins.toLocaleString()),
+      line("🌟", "Best day", bestLabel(you.bestDay, period), bestLabel(them?.bestDay, period)),
+      line("🐣", "Pets hatched", you.hatched, them?.hatched)));
 }
+const bestLabel = (best, period) => !best ? "—"
+  : `${new Date(`${best.date}T00:00:00Z`).toLocaleDateString(undefined, period.kind === "month"
+    ? { month: "short", day: "numeric", timeZone: "UTC" } : { weekday: "short", timeZone: "UTC" })} · ${best.hits}/5`;
 export function challengeCard(store) {
   const node = element("section", { className: "group team-challenge" });
   function render(data) {

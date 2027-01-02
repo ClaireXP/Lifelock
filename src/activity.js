@@ -1,14 +1,8 @@
 import { pastSummaries, RECAP_SEEN_EVENT, summaryContent } from "./couple-ui.js";
 import { addDays } from "./health.js";
 import { KUDOS_SIZES } from "./kudos-ui.js";
-import { localDay } from "./planner.js";
+import { localDayOf as dayOf } from "./planner.js";
 import { button, element } from "./ui.js";
-
-// Timestamps are stored in UTC; an evening hatch must land on the local day it happened.
-const dayOf = (timestamp) => {
-  const date = timestamp ? new Date(timestamp) : null;
-  return date && !Number.isNaN(date.getTime()) ? localDay(date) : "";
-};
 
 const PAGE = 25;
 const GOAL_PARTS = [

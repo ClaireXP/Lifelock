@@ -1,3 +1,4 @@
+import { clearErrors, ERROR_LOG_EVENT, errorReport, readErrors } from "./error-log.js";
 import { button, element, errorMessage } from "./ui.js";
 
 // What this version of the app expects. Bump with each new migration / push schema change.
@@ -108,6 +109,25 @@ export function adminCard(store) {
     finally { download.disabled = false; }
   }, "button secondary");
   check();
+  const errors = element("div", { className: "list-card admin-errors" });
+  const errorCount = element("span");
+  function drawErrors() {
+    const entries = readErrors();
+    errorCount.textContent = entries.length ? `Error log (${entries.length})` : "Error log";
+    errors.replaceChildren(...(entries.length ? entries.map((entry) => element("div", { className: "row" },
+      element("span", { className: "grow" },
+        element("strong", { className: "small" }, entry.message),
+        element("span", { className: "muted tiny block" },
+          `${new Date(entry.at).toLocaleString()} · ${entry.source}${entry.count > 1 ? ` ×${entry.count}` : ""} · ${entry.page}`))))
+      : [element("p", { className: "muted small" }, "No errors on this device. 🎉")]));
+  }
+  drawErrors();
+  window.addEventListener(ERROR_LOG_EVENT, drawErrors);
+  const copyErrors = button("Copy", async () => {
+    try { await navigator.clipboard.writeText(errorReport()); notify("Error log copied."); }
+    catch { notify("Couldn't copy. Select the text and copy it instead.", true); }
+  }, "button secondary small-button");
+  const clear = button("Clear", () => { clearErrors(); notify("Error log cleared."); }, "button secondary small-button");
   const card = element("div", { className: "card", id: "admin-settings" },
     element("h3", {}, "🛠️ Admin"),
     element("p", { className: "muted small" }, "Health checks for the shared database. Both of you see the same thing."),
@@ -119,6 +139,10 @@ export function adminCard(store) {
         "A GitHub Action also pings the database every few days so Supabase's free plan doesn't pause it."),
       element("p", { className: "muted small" },
         "For full weekly database backups, add the repository secrets SUPABASE_DB_URL (Supabase → Connect → Session pooler URI) " +
-        "and BACKUP_PASSPHRASE in GitHub → Settings → Secrets and variables → Actions. Backups are encrypted and kept as Action artifacts for 90 days.")));
-  return { card, check };
+        "and BACKUP_PASSPHRASE in GitHub → Settings → Secrets and variables → Actions. Backups are encrypted and kept as Action artifacts for 90 days.")),
+    element("details", { className: "more" }, element("summary", {}, errorCount),
+      element("p", { className: "muted small" }, "App errors on this device only (the last 30). Nothing is sent anywhere; copy it if you need to report a problem."),
+      errors,
+      element("div", { className: "controls" }, copyErrors, clear)));
+  return { card, check, dispose: () => window.removeEventListener(ERROR_LOG_EVENT, drawErrors) };
 }

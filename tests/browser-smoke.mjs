@@ -1242,6 +1242,13 @@ try {
   assert.deepEqual([notificationPreferences.offer_enabled, notificationPreferences.kudos_enabled, notificationPreferences.recap_enabled],
     [true, false, true], "instant notification types have their own switches");
   await sheet.locator("#admin-settings").getByText("Version 26 (app expects 26)").waitFor();
+  const errorLog = sheet.locator("#admin-settings details", { hasText: "Error log" });
+  await errorLog.locator("summary").click();
+  await page.evaluate(() => setTimeout(() => { throw new Error("smoke test crash"); }));
+  await errorLog.getByText("smoke test crash").waitFor();
+  errors.splice(errors.indexOf("smoke test crash"), 1);
+  await errorLog.getByRole("button", { name: "Clear" }).click();
+  await errorLog.getByText("No errors on this device. 🎉").waitFor();
   await sheet.locator("#admin-settings").getByText(/1 hr ago · 4 total/).waitFor();
   assert.equal(await page.locator(".schema-banner").isHidden(), true, "no update banner when the database is current");
   await sheet.getByLabel("Weight (lb)").fill("150");

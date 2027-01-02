@@ -389,5 +389,5 @@ export function mountSettings(container, store, calendarSync) {
     showPreferences();
     notificationStatus.textContent = preferences.enabled ? "Reminders are enabled for your account." : "Reminders are disabled for your account.";
   });
-  return () => { disposed = true; stopPicture(); calendars.dispose(); goals.dispose(); water.dispose(); names.dispose(); };
+  return () => { disposed = true; stopPicture(); calendars.dispose(); goals.dispose(); water.dispose(); names.dispose(); admin.dispose(); };
 }

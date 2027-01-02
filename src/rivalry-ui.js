@@ -2,6 +2,7 @@ import { partnerStyle } from "./accent.js";
 import { dayHit, formatMetric, METRICS, periodBounds } from "./goals.js";
 import { addDays } from "./health.js";
 import { petState } from "./pets-ui.js";
+import { localDayOf } from "./planner.js";
 import { button, element } from "./ui.js";
 
 const PERIOD_KEY = "lifelock:rivalry-period";
@@ -46,7 +47,7 @@ export function rivalryScores(data, userId, period, today) {
   const rowsFor = (metric) => (metric === "water" ? water : metric === "sleep" || metric === "screen" ? nights : health);
   const goalsHit = METRICS.reduce((total, metric) => total + rowsFor(metric.id).filter((row) => dayHit(metric.id, row)).length, 0);
   const hatched = (data.pets.owned || []).filter((row) => row.user_id === userId && row.hatched_at
-    && inRange(row.hatched_at.slice(0, 10), range)).length;
+    && inRange(localDayOf(row.hatched_at), range)).length;
   return {
     xp: sum(mine(data.ledger), (row) => row.xp_delta),
     goals: goalsHit,

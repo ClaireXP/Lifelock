@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { CHALLENGES, challengeDays, challengeFor, challengeWeeks, markRecapSeen, pastSummaries, pendingRecaps, recapMonth, recapWeek, upcomingCountdowns } from "../src/couple-ui.js";
+import { CHALLENGES, challengeDays, challengeFor, challengeWeeks, markRecapSeen, pastSummaries, pendingRecaps, recapFor, recapMonth, recapWeek, upcomingCountdowns, weekPeriod } from "../src/couple-ui.js";
 import { EXPECTED_SCHEMA, schemaProblems } from "../src/admin.js";
 
 const pick = ({ start, end, label }) => ({ start, end, label });
@@ -88,6 +88,17 @@ test("recaps wait on Home until seen, then move to the activity log", () => {
   assert.deepEqual(pendingRecaps("a", data), []);
   assert.deepEqual(pastSummaries(app, data).map((period) => `${period.kind}:${period.start}`), ["week:2026-02-23", "week:2026-02-09", "month:2026-02-01"]);
   delete globalThis.localStorage;
+});
+
+test("recaps name each person's best day and count pets hatched that week", () => {
+  const day = (user_id, local_date, hits, xp_awarded) => ({ user_id, local_date, outcome: "rewarded", xp_awarded, snapshot: { hits } });
+  const data = { state: { local_date: "2026-03-04" }, profiles: [], ledger: [], kudos: [], tasks: [], completions: [],
+    water: { logs: [] }, goals: { logs: [], settings: [] },
+    dayResults: [day("a", "2026-02-23", 4, 10), day("a", "2026-02-25", 5, 15), day("a", "2026-02-26", 5, 15), day("a", "2026-03-02", 5, 15)],
+    pets: { owned: [{ user_id: "a", hatched_at: "2026-02-24T12:00:00Z" }, { user_id: "a", hatched_at: "2026-03-03T12:00:00Z" }] } };
+  const { you } = recapFor(data, "a", null, weekPeriod("2026-02-23"));
+  assert.deepEqual(you.bestDay, { date: "2026-02-25", hits: 5 }, "ties go to the earlier day");
+  assert.equal(you.hatched, 1);
 });
 
 test("the app flags a database that is behind it", () => {

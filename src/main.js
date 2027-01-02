@@ -12,9 +12,11 @@ import { mountShop } from "./shop-ui.js";
 import { mountStats } from "./stats-ui.js";
 import { createStore } from "./store.js";
 import { EXPECTED_SCHEMA, loadAdminStatus, schemaProblems } from "./admin.js";
+import { installErrorLog, logError } from "./error-log.js";
 import { button, element, errorMessage } from "./ui.js";
 import "./style.css";
 
+installErrorLog();
 applyAccent();
 
 const root = document.querySelector("#app");
@@ -181,7 +183,7 @@ if (!supabaseUrl || !supabaseKey) {
     ];
     cleanup = () => cleanups.forEach((dispose) => dispose?.());
     mountedUserId = session.user.id;
-    store.start().catch((error) => notify(`Could not load your data: ${errorMessage(error)}`, true));
+    store.start().catch((error) => { logError("load", error); notify(`Could not load your data: ${errorMessage(error)}`, true); });
     if ("serviceWorker" in navigator) {
       navigator.serviceWorker.register(new URL("sw.js", baseUrl), { scope: baseUrl.pathname })
         .catch((registrationError) => notify(`Could not enable app notifications: ${errorMessage(registrationError)}`, true));
