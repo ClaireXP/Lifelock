@@ -552,7 +552,7 @@ try {
   await page.evaluate(() => window.dispatchEvent(new Event("lifelock:refresh")));
   await page.getByText("🐣 Your Cat hatched! 🐱").waitFor();
   await page.getByRole("button", { name: /Cat, your companion/ }).waitFor();
-  await page.locator('#home-panel [data-quest="cat"]').first().getByText("Cat · Baby → Grown").waitFor();
+  await page.locator('#home-panel .hero [data-quest="cat"]').getByText("Cat · Baby → Grown").waitFor();
   await shot("home-pets");
 
   const rivalry = page.locator("#rivalry");
@@ -671,8 +671,8 @@ try {
   await homePanel.getByRole("heading", { name: "This week" }).waitFor();
   await homePanel.getByText("0 of 2 finished").waitFor();
   await homePanel.getByText("Laundry", { exact: true }).waitFor();
-  const homeOrder = await homePanel.locator("h3.group-title, h4.group-title").evaluateAll((nodes) => nodes.map((node) => node.textContent));
-  assert.ok(homeOrder.indexOf("This week") < homeOrder.findIndex((text) => text.startsWith("🥚")), "Today and This week come before the egg");
+  assert.equal(await homePanel.locator(".hero .hero-egg-title").textContent(), "🥚 Your egg", "the egg sits inside the top card");
+  assert.equal(await homePanel.locator("section.hero ~ section.group h3", { hasText: "🥚" }).count(), 0, "no separate egg card");
   await page.locator('[data-tab="calendar"]').click();
   const calPanel = page.locator("#calendar-panel");
   await calPanel.getByRole("button", { name: "Day", exact: true }).click();

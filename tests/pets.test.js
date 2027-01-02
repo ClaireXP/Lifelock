@@ -35,7 +35,7 @@ test("rivalry scores only count the current period for each member", () => {
   const week = rivalryScores(data, A, "week", "2024-03-13");
   assert.equal(week.xp, 30);
   assert.equal(week.tasks, 1);
-  assert.equal(week.water, 8.5);
+  assert.equal(week.water, 33, "8.5 of 8 cups caps at 100% for one of three days so far");
   assert.equal(week.steps, 9000);
   assert.equal(week.pets, 1);
   assert.equal(week.goals, 2);
@@ -53,6 +53,22 @@ test("pets are tagged by their quest and timed quests are flagged", () => {
   assert.deepEqual(timedAhead(byId("dolphin"), 0).map((c) => c.type), ["all_goal_weeks", "all_goal_weeks"]);
   assert.deepEqual(timedAhead(byId("cat"), 0).map((c) => c.type), ["best_streak"]);
   assert.deepEqual(timedAhead(byId("chick"), 0), []);
+});
+
+test("rivalry water compares each person's share of their own goal, not raw cups", () => {
+  const data = {
+    ledger: [], completions: [], goals: { logs: [] }, pets: { owned: [] },
+    water: { settings: [{ user_id: "small", goal_cups: 6 }], logs: [
+      { user_id: "big", local_date: "2024-03-11", cups: 10, goal_cups: 12 },
+      { user_id: "big", local_date: "2024-03-12", cups: 9, goal_cups: 12 },
+      { user_id: "small", local_date: "2024-03-11", cups: 6 },
+      { user_id: "small", local_date: "2024-03-12", cups: 5.5 },
+    ] },
+  };
+  const big = rivalryScores(data, "big", "week", "2024-03-12");
+  const small = rivalryScores(data, "small", "week", "2024-03-12");
+  assert.deepEqual([big.water, small.water], [79, 96]);
+  assert.deepEqual(rivalryPoints(small, big), [1, 0]);
 });
 
 test("pets hatched are shown in rivalry but never score a point", () => {

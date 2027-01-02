@@ -1,11 +1,28 @@
 import { dayHit, METRICS, periodBounds } from "./goals.js";
-import { formatCups } from "./water.js";
+import { addDays } from "./health.js";
 import { openCompendium, petState, questCard } from "./pets-ui.js";
 import { button, element } from "./ui.js";
 
 const PERIOD_KEY = "lifelock:rivalry-period";
 const inRange = (date, { start, end }) => date >= start && date < end;
 const sum = (rows, pick) => rows.reduce((total, row) => total + Number(pick(row) || 0), 0);
+
+// Average share of each day's own water goal (capped at 100% a day) over the period so far,
+// so someone with a bigger goal doesn't win just by drinking more cups.
+export function waterGoalPercent(data, userId, rows, range, today) {
+  const fallback = Number(data.goals?.targets?.find((row) => row.user_id === userId && row.metric === "water")?.daily_target
+    ?? data.water.settings?.find((row) => row.user_id === userId)?.goal_cups ?? 8);
+  const last = today < range.end ? today : addDays(range.end, -1);
+  let days = 0;
+  let share = 0;
+  for (let day = range.start; day <= last; day = addDays(day, 1)) days += 1;
+  for (const row of rows) {
+    if (row.local_date > last) continue;
+    const goal = Number(row.goal_cups ?? fallback);
+    share += goal > 0 ? Math.min(1, Number(row.cups || 0) / goal) : 0;
+  }
+  return days ? Math.round((share / days) * 100) : 0;
+}
 
 // Head-to-head numbers for one member over the period containing `today`.
 export function rivalryScores(data, userId, period, today) {
@@ -21,7 +38,7 @@ export function rivalryScores(data, userId, period, today) {
     xp: sum(mine(data.ledger), (row) => row.xp_delta),
     goals: goalsHit,
     tasks: mine(data.completions).filter((row) => row.completed !== false).length,
-    water: sum(water, (row) => row.cups),
+    water: waterGoalPercent(data, userId, water, range, today),
     steps: sum(health, (row) => row.steps),
     pets: hatched,
   };
@@ -31,7 +48,7 @@ const CATEGORIES = [
   { id: "xp", icon: "⭐", label: "XP earned", format: (n) => n.toLocaleString() },
   { id: "goals", icon: "🎯", label: "Goals hit", format: (n) => n.toLocaleString() },
   { id: "tasks", icon: "✅", label: "Tasks done", format: (n) => n.toLocaleString() },
-  { id: "water", icon: "💧", label: "Water", format: (n) => `${formatCups(n)} cups` },
+  { id: "water", icon: "💧", label: "Water goal", format: (n) => `${n}%` },
   { id: "steps", icon: "👟", label: "Steps", format: (n) => n.toLocaleString() },
   { id: "pets", icon: "🐣", label: "Pets hatched", format: (n) => n.toLocaleString(), scored: false },
 ];

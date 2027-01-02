@@ -41,7 +41,7 @@ export function mountHome(container, store, { goTo, openCheckIn }) {
   const today = element("section", { className: "group" });
   const partner = element("section", { className: "group" });
   const waiting = element("section", { className: "group" });
-  const egg = element("section", { className: "group" });
+  const egg = element("div", { className: "hero-egg" });
   const entries = element("div", { className: "entry-row" },
     element("button", { type: "button", className: "entry-button", "data-open": "stats", onClick: () => goTo("stats") },
       element("span", { className: "big-emoji", "aria-hidden": "true" }, "📊"),
@@ -54,7 +54,7 @@ export function mountHome(container, store, { goTo, openCheckIn }) {
   const goals = goalsHomeCard(store, { openCheckIn, openWater: () => openWaterSheet(store), openSteps: () => openStepsSheet(store) });
   const rivalry = rivalryCard(store);
   const kudos = kudosCard(store);
-  container.replaceChildren(hero, streakBanner, stats, entries, checkInRow, kudos.node, goals.node, today, egg, waiting, partner, rivalry.node);
+  container.replaceChildren(hero, streakBanner, stats, entries, checkInRow, kudos.node, goals.node, today, waiting, partner, rivalry.node);
 
   function announceMilestones(data) {
     const key = `lifelock:milestones-seen:${store.user.id}`;
@@ -112,7 +112,8 @@ export function mountHome(container, store, { goTo, openCheckIn }) {
           ` · ${companion ? `${petLabel(companion.species, companion.row)}${companion.row.stage === 3 ? " 👑" : ` (${STAGES[companion.row.stage]})`}` : form.name}`),
         progressBar(progress.fraction, "Progress to next level"),
         element("p", { className: "muted tiny" },
-          `${progress.current.toLocaleString()} / ${progress.needed.toLocaleString()} XP · ${progress.toNext.toLocaleString()} to level ${progress.level + 1}`)));
+          `${progress.current.toLocaleString()} / ${progress.needed.toLocaleString()} XP · ${progress.toNext.toLocaleString()} to level ${progress.level + 1}`)),
+      egg);
     stats.replaceChildren(
       stat("🪙", Number(state.coins).toLocaleString(), "coins", () => goTo("shop")),
       stat("⭐", xpToday(data, user.id).toLocaleString(), "XP today", () => goTo("stats")),
@@ -144,7 +145,7 @@ export function mountHome(container, store, { goTo, openCheckIn }) {
       entries.querySelector(".entry-count").textContent = `${pets.hatched.length}/${pets.species.length} hatched`;
       egg.replaceChildren(
         element("div", { className: "group-head" },
-          element("h3", { className: "group-title" }, pets.quest ? "🥚 Your egg" : "🥚 Eggs"),
+          element("h3", { className: "hero-egg-title" }, pets.quest ? "🥚 Your egg" : "🥚 Eggs"),
           button("Compendium ›", () => openCompendium(store), "link-button")),
         questCard(store));
     }

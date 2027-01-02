@@ -63,7 +63,7 @@ Before relying on the app, test with both actual accounts: a third Google accoun
 
 Four tabs sit at the bottom (Home, Tasks, Calendar, Shop); tap your initials (top right) for Settings.
 
-- **Home**: your favorite pet as companion (or a level creature before your first hatch), a big 🔥 streak banner (whether today's tasks are done, progress to the next milestone), coins/XP today/freeze totals, **Stats** and **Pets** buttons, the daily check-in, goal rings (Day/Week/Month), your egg's quest, today's checklist, rewards waiting to be enjoyed, your partner's progress and the **Rivalry** scoreboard.
+- **Home**: one top card with your favorite pet as companion (or a level creature before your first hatch), your level and your egg's quest, then a big 🔥 streak banner (whether today's tasks are done, progress to the next milestone), coins/XP today/freeze totals, **Stats** and **Pets** buttons, the daily check-in, goal rings (Day/Week/Month), today's checklist, rewards waiting to be enjoyed, your partner's progress and the **Rivalry** scoreboard.
 - **Tasks**: Mine/Everyone, grouped into Daily, Weekly and One-time. One-time and daily tasks can have an optional time: they sort earliest-first and appear as blocks in the calendar's Week/Day schedule. Tap the circle to complete; tap ⋯ for reminder, edit, void or delete. Several-times-a-week tasks show a **− 1/3 +** counter instead: + adds a time today (you can do it twice in one day, +5 XP each) and − takes the latest one back, for your own or your partner's copy.
 - **Stats** (opened from Home): summary cards for XP (you vs partner), coins, task completion, streak, screen time, sleep and steps. Tap a card to open its graph; choose 7/30/90 days; **Customize** hides or reorders cards (saved per device).
 - **Shop**: spend coins on streak freezes (100), task voids (50) and custom rewards you both create. **💡 Reward ideas** (Pick dinner, Pick the movie, date night…) sit right in the shop; tap one to add it, then ⋯ to change its price. A bought reward shows under "Rewards to enjoy" until either of you marks it done. Earnings: a first perfect month is about 1,250 coins, and about 2,400 once your streak passes six weeks. **Streak milestones** add small one-time extras on the day your streak reaches 3 (+15 XP, +10 coins), 5 (+20/+15), 10 (+30/+20), 30 (+75/+50), 50 (+100/+75), 100 (+200/+150), 200 (+300/+200) and 365 days (+500/+365), then every 100 days (+300/+200); Home shows the next one. The reward form shows how many perfect days a price takes from your current streak.
@@ -103,7 +103,7 @@ On Home, the **🎉 Kudos** card lists tasks your partner completed today or yes
 
 ### Rivalry
 
-The Rivalry card on Home compares you and your partner for this **Week** or **Month**: XP earned, goals hit, tasks completed, water and steps each score one point. Pets hatched and the all-time collection are shown too but **don't score**, since some pets are much harder to hatch than others. It also shows your partner's egg quest and a link to their pets.
+The Rivalry card on Home compares you and your partner for this **Week** or **Month**: XP earned, goals hit, tasks completed, water and steps each score one point. Water is scored as your average share of your own daily water goal so far this period (each day counts up to 100%), so a bigger goal doesn't win automatically. Pets hatched and the all-time collection are shown too but **don't score**, since some pets are much harder to hatch than others. It also shows your partner's egg quest and a link to their pets.
 
 ## Daily health check-in
 
