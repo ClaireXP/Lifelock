@@ -107,7 +107,7 @@
   </g>
 
   </g>
-  <g transform="translate(398 414) rotate(-172) scale(0.95)">
+  <g transform="translate(394 412) rotate(-172) scale(1.15)">
     <path d="M-62 18 C -52 -58 52 -58 62 18 L 45 4 L 28 22 L 10 2 L -8 22 L -26 2 L -44 22 Z" fill="url(#egg)" stroke="#e0a548" stroke-width="5" stroke-linejoin="round"/>
     <path d="M-62 18 L -44 22 L -26 2 L -8 22 L 10 2 L 28 22 L 45 4 L 62 18" fill="none" stroke="#e0a548" stroke-width="5" stroke-linejoin="round" stroke-linecap="round"/>
     <circle cx="18" cy="-26" r="7" fill="#f2a65a" opacity="0.18"/>
