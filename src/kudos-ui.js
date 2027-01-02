@@ -3,6 +3,7 @@ import { createSheet } from "./sheet.js";
 import { button, element } from "./ui.js";
 
 export const KUDOS_SIZES = [
+  { id: "cheer", emoji: "🙌", label: "Just a cheer", xp: 0 },
   { id: "meaningful", emoji: "💛", label: "Meaningful", xp: 3 },
   { id: "medium", emoji: "👏", label: "Put in the extra effort", xp: 10 },
   { id: "big", emoji: "🏆", label: "Above and beyond", xp: 25 },
@@ -35,12 +36,14 @@ export function openKudosSheet(store, { task, userId, localDate }) {
   let size = "medium";
   const sizes = element("div", { className: "kudos-sizes", role: "radiogroup", "aria-label": "How big was the effort?" });
   function drawSizes() {
-    sizes.replaceChildren(...KUDOS_SIZES.map((choice) => {
+    // The 0-XP cheer arrives with migration 000024 (the same one as task offers).
+    const choices = KUDOS_SIZES.filter((choice) => choice.xp > 0 || store.data.offersReady);
+    sizes.replaceChildren(...choices.map((choice) => {
       const option = element("button", { type: "button", className: "kudos-size", role: "radio",
         "aria-checked": String(size === choice.id), onClick: () => { size = choice.id; drawSizes(); } },
       element("span", { className: "big-emoji", "aria-hidden": "true" }, choice.emoji),
       element("strong", {}, choice.label),
-      element("span", { className: "muted tiny" }, `+${choice.xp} XP for ${name}`));
+      element("span", { className: "muted tiny" }, choice.xp ? `+${choice.xp} XP for ${name}` : "No XP, just love"));
       return option;
     }));
   }
@@ -53,7 +56,7 @@ export function openKudosSheet(store, { task, userId, localDate }) {
     const choice = KUDOS_SIZES.find((item) => item.id === size);
     const result = await store.mutate("give_kudos", {
       p_task_id: task.id, p_to_user: userId, p_local_date: localDate, p_size: size, p_note: note.value.trim(),
-    }, `${choice.emoji} Kudos sent! ${name} gets +${choice.xp} XP.`);
+    }, choice.xp ? `${choice.emoji} Kudos sent! ${name} gets +${choice.xp} XP.` : `${choice.emoji} Cheer sent to ${name}!`);
     if (result) sheet.close();
     else send.disabled = false;
   });
@@ -77,7 +80,7 @@ export function kudosCard(store) {
     if (localStorage.getItem(SEEN_KEY) !== null) {
       for (const kudo of received.filter((item) => Number(item.id) > seen)) {
         const task = store.data.tasks.find((item) => item.id === kudo.task_id);
-        store.notify(`💌 ${store.nameFor(kudo.from_user)} sent kudos${task ? ` for “${task.title}”` : ""}! +${kudo.xp} XP${kudo.note ? ` · “${kudo.note}”` : ""}`);
+        store.notify(`💌 ${store.nameFor(kudo.from_user)} sent ${kudo.xp > 0 ? "kudos" : "a cheer"}${task ? ` for “${task.title}”` : ""}!${kudo.xp > 0 ? ` +${kudo.xp} XP` : ""}${kudo.note ? ` · “${kudo.note}”` : ""}`);
       }
     }
     if (newest > seen || localStorage.getItem(SEEN_KEY) === null) localStorage.setItem(SEEN_KEY, String(newest));
@@ -107,10 +110,10 @@ export function kudosCard(store) {
             "aria-label": `Give kudos for ${item.task.title}`, onClick: () => openKudosSheet(store, item) }, "👏 Kudos")))) : null,
       recent.length ? element("div", { className: "list-card" }, ...recent.map((kudo) =>
         element("div", { className: "row kudos-received" },
-          element("span", { className: "row-emoji", "aria-hidden": "true" }, kudo.size === "big" ? "🏆" : "👏"),
+          element("span", { className: "row-emoji", "aria-hidden": "true" }, KUDOS_SIZES.find((choice) => choice.id === kudo.size)?.emoji ?? "👏"),
           element("span", { className: "grow" },
             element("strong", {}, `${store.nameFor(kudo.from_user)} cheered “${taskTitle(kudo.task_id)}”`),
-            element("span", { className: "muted small" }, ` · +${kudo.xp} XP`),
+            kudo.xp > 0 ? element("span", { className: "muted small" }, ` · +${kudo.xp} XP`) : null,
             kudo.note ? element("span", { className: "kudos-note" }, kudo.note) : null)))) : null,
     ].filter(Boolean));
   }

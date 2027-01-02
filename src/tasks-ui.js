@@ -198,16 +198,21 @@ export function openTaskForm(store, task = null, defaults = {}) {
     element("label", {}, "Time (optional)", dueTime),
     element("div", { className: "field-foot" },
       element("span", { className: "muted tiny" }, "Reminds you before this time and shows it on your calendar."), clearTime));
+  const asked = task && data.offersReady
+    ? data.offers.filter((offer) => offer.task_id === task.id && offer.status === "pending").map((offer) => offer.user_id) : [];
   const selected = task
-    ? data.assignments.filter((entry) => entry.task_id === task.id).map((entry) => entry.user_id)
+    ? [...data.assignments.filter((entry) => entry.task_id === task.id).map((entry) => entry.user_id), ...asked]
     : [user.id];
   const assignees = element("div", { className: "chips" }, ...data.profiles.map((profile) => {
     const input = element("input", { type: "checkbox", value: profile.id });
     input.checked = selected.includes(profile.id);
-    return element("label", { className: "chip-toggle" }, input, element("span", {}, store.nameFor(profile.id)));
+    return element("label", { className: "chip-toggle" }, input,
+      element("span", {}, `${store.nameFor(profile.id)}${asked.includes(profile.id) ? " (asked)" : ""}`));
   }));
   if (data.profiles.length < 2) {
     assignees.append(element("p", { className: "muted small" }, "Your partner can be assigned after their first sign-in."));
+  } else if (data.offersReady) {
+    assignees.append(element("p", { className: "muted tiny offer-hint" }, "Anyone else you add gets asked to accept or decline it first."));
   }
   if (task) {
     title.value = task.title;

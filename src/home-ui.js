@@ -2,6 +2,7 @@ import { accentStyle } from "./accent.js";
 import { creatureMood, levelForXp, levelProgress, MOODS, petPhrase } from "./creature.js";
 import { goalsHomeCard } from "./goals-ui.js";
 import { kudosCard } from "./kudos-ui.js";
+import { offersCard } from "./offers-ui.js";
 import { addDays } from "./health.js";
 import { HOME_ORDER_EVENT, homeOrder } from "./home-order.js";
 import { nextMilestone, STREAK_MILESTONES, unseenMilestones } from "./milestones.js";
@@ -93,7 +94,8 @@ export function mountHome(container, store, { goTo, openCheckIn }) {
   const goals = goalsHomeCard(store, { openCheckIn, openWater: () => openWaterSheet(store), openSteps: () => openStepsSheet(store) });
   const rivalry = rivalryCard(store);
   const kudos = kudosCard(store);
-  const sections = { pet: hero, streak: streakBanner, stats, checkin: checkInRow, kudos: kudos.node,
+  const offers = offersCard(store);
+  const sections = { pet: hero, streak: streakBanner, stats, checkin: checkInRow, offers: offers.node, kudos: kudos.node,
     goals: goals.node, today, rewards: waiting, partner, rivalry: rivalry.node };
   const arrange = () => container.replaceChildren(...homeOrder(store.user.id).map((id) => sections[id]));
   arrange();
@@ -301,6 +303,6 @@ export function mountHome(container, store, { goTo, openCheckIn }) {
   const unsubscribe = store.subscribe(render);
   return {
     setCheckIn(status) { checkIn = status; renderCheckIn(); },
-    dispose() { unsubscribe(); window.removeEventListener(HOME_ORDER_EVENT, arrange); goals.dispose(); rivalry.dispose(); kudos.dispose(); },
+    dispose() { unsubscribe(); window.removeEventListener(HOME_ORDER_EVENT, arrange); goals.dispose(); rivalry.dispose(); kudos.dispose(); offers.dispose(); },
   };
 }

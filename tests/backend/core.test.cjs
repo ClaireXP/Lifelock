@@ -1022,6 +1022,50 @@ async function main () {
     where user_id='${A}' and local_date=${T}-3`)
   assert.deepEqual([noTasks.outcome, noTasks.streak, noTasks.xp, noTasks.snapshot.hits, noTasks.snapshot.criteria.tasks],
     ['missed', 0, 0, 3, false], '3/5 without the tasks goal loses the streak')
+
+  const offersSql = fs.readFileSync(migration.replace('000000_lifelock_core', '000024_lifelock_task_offers_and_cheers'), 'utf8')
+  await exec(offersSql)
+  await exec(offersSql)
+  const taskPeople = async id => ({
+    assigned: (await rows(`select user_id from public.task_assignments where task_id='${id}' order by user_id`)).map(r => r.user_id),
+    offers: await rows(`select user_id, offered_by, status from public.task_offers where task_id='${id}'`),
+  })
+  await asUser(A)
+  const together = (await one(`select (public.save_task(null,'Date night','','once',1,${T}+3,'shared',array['${A}'::uuid,'${B}'::uuid])).id as id`)).id
+  assert.deepEqual(await taskPeople(together), { assigned: [A], offers: [{ user_id: B, offered_by: A, status: 'pending' }] },
+    "you're on your own task right away; your partner gets an offer")
+  await fails(`select public.respond_task_offer('${together}', true)`, /no pending task/)
+  await asUser(B)
+  await exec(`select public.respond_task_offer('${together}', true)`)
+  assert.deepEqual(await taskPeople(together), { assigned: [A, B].sort(), offers: [] }, 'accepting makes it theirs')
+  await asUser(A)
+  await exec(`select public.save_task('${together}','Date night!','','once',1,${T}+2,'shared',array['${A}'::uuid,'${B}'::uuid])`)
+  assert.deepEqual((await taskPeople(together)).offers, [], 'editing keeps people who already accepted')
+  const forB = (await one(`select (public.save_task(null,'Fix the bike','','daily',1,null,'shared',array['${B}'::uuid])).id as id`)).id
+  assert.deepEqual((await taskPeople(forB)).assigned, [], "an offered task isn't theirs until they accept")
+  await asUser(B)
+  assert.equal((await one(`select public.respond_task_offer('${forB}', false) as r`)).r.task_removed, true)
+  await owner()
+  assert.notEqual((await one(`select deleted_at from public.tasks where id='${forB}'`)).deleted_at, null, 'nobody is doing it, so it goes away')
+  assert.deepEqual((await taskPeople(forB)).offers, [{ user_id: B, offered_by: A, status: 'declined' }])
+  await asUser(B)
+  await exec(`select public.dismiss_task_offer('${forB}','${B}')`)
+  assert.equal((await taskPeople(forB)).offers.length, 1, 'only the sender clears the declined notice')
+  await asUser(A)
+  await exec(`select public.dismiss_task_offer('${forB}','${B}')`)
+  assert.equal((await taskPeople(forB)).offers.length, 0)
+
+  await owner()
+  await exec(`insert into public.completions(task_id,user_id,local_date,completed) values
+    ('${together}','${B}',${T},true),('${together}','${B}',${T}-1,true) on conflict do nothing`)
+  const bXpBefore = Number((await one(`select xp from public.profiles where id='${B}'`)).xp)
+  const bLedgerBefore = (await one(`select count(*)::int as n from public.ledger where user_id='${B}'`)).n
+  await asUser(A)
+  assert.equal((await one(`select public.give_kudos('${together}','${B}',${T},'cheer','Go you!') as r`)).r.xp, 0)
+  assert.equal(Number((await one(`select xp from public.profiles where id='${B}'`)).xp), bXpBefore, 'a cheer gives 0 XP')
+  assert.equal((await one(`select count(*)::int as n from public.ledger where user_id='${B}'`)).n, bLedgerBefore)
+  assert.equal((await one(`select public.give_kudos('${together}','${B}',${T}-1,'meaningful') as r`)).r.xp, 3)
+  await owner()
   await db.close()
   console.log('core backend checks passed')
 }

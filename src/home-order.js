@@ -4,6 +4,7 @@ export const HOME_SECTIONS = [
   { id: "streak", label: "🔥 Streak" },
   { id: "stats", label: "🪙 Coins, XP today & freezes" },
   { id: "checkin", label: "📝 Check-in" },
+  { id: "offers", label: "📨 Task requests" },
   { id: "kudos", label: "🎉 Kudos" },
   { id: "goals", label: "🎯 Goals" },
   { id: "today", label: "✅ Today's tasks" },

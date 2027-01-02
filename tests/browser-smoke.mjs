@@ -22,6 +22,8 @@ const completions = [];
 const partnerCompletions = [];
 const kudosRows = [];
 const kudosCalls = [];
+const offers = [];
+const offerCalls = [];
 const reminderSettings = [];
 const tomorrow = new Date(Date.now() + 86400000).toISOString().slice(0, 10);
 const dayAfter = new Date(Date.now() + 2 * 86400000).toISOString().slice(0, 10);
@@ -401,11 +403,20 @@ try {
     else if (name === "task_assignments") data = assignments;
     else if (name === "completions") data = [...completions, ...partnerCompletions];
     else if (name === "kudos") data = kudosRows;
+    else if (name === "task_offers") data = offers;
+    else if (name === "respond_task_offer" || name === "dismiss_task_offer") {
+      const body = request.postDataJSON();
+      offerCalls.push({ name, ...body });
+      const index = offers.findIndex((offer) => offer.task_id === body.p_task_id);
+      if (name === "respond_task_offer" && body.p_accept) assignments.push({ task_id: body.p_task_id, user_id: userId });
+      offers.splice(index, 1);
+      data = name === "dismiss_task_offer" ? null : { task_id: body.p_task_id, accepted: body.p_accept, task_removed: false };
+    }
     else if (name === "give_kudos") {
       const body = request.postDataJSON();
       kudosCalls.push(body);
       kudosRows.push({ id: 1, from_user: userId, to_user: body.p_to_user, task_id: body.p_task_id, local_date: body.p_local_date,
-        size: body.p_size, xp: { meaningful: 3, medium: 10, big: 25 }[body.p_size], note: body.p_note, created_at: new Date().toISOString() });
+        size: body.p_size, xp: { cheer: 0, meaningful: 3, medium: 10, big: 25 }[body.p_size], note: body.p_note, created_at: new Date().toISOString() });
       data = { xp: kudosRows.at(-1).xp };
     }
     else if (name === "task_voids") data = [];
@@ -885,6 +896,8 @@ try {
   await kudosSection.getByText("Deep clean kitchen", { exact: true }).waitFor();
   assert.equal(await kudosSection.getByRole("button", { name: /Give kudos/ }).count(), 1, "only today and yesterday");
   await kudosSection.getByRole("button", { name: "Give kudos for Deep clean kitchen" }).click();
+  await sheet.getByRole("radio", { name: /Just a cheer.*No XP, just love/ }).waitFor();
+  await sheet.getByRole("radio", { name: /Meaningful.*\+3 XP/ }).waitFor();
   await sheet.getByRole("radio", { name: /Above and beyond/ }).click();
   await sheet.getByLabel("Note (optional)").fill("Sparkling! Thank you 💛");
   await shot("kudos");
@@ -902,6 +915,35 @@ try {
   assignments.splice(assignments.findIndex((row) => row.task_id === partnerTask.id), 1);
   partnerCompletions.length = 0;
   kudosRows.length = 0;
+
+  // Task requests: accept a task your partner gave you; see the ones they declined.
+  const offeredTask = { id: "40000000-0000-0000-0000-000000000002", title: "Fix the bike", details: "", kind: "daily",
+    target: 1, due_date: null, due_time: null, visibility: "shared", created_by: partnerId };
+  tasks.push(offeredTask);
+  assignments.push({ task_id: offeredTask.id, user_id: partnerId });
+  offers.push({ task_id: offeredTask.id, user_id: userId, offered_by: partnerId, status: "pending", created_at: new Date().toISOString(),
+    task: { ...offeredTask, deleted_at: null } },
+  { task_id: "40000000-0000-0000-0000-000000000003", user_id: partnerId, offered_by: userId, status: "declined",
+    created_at: new Date().toISOString(), task: { id: "40000000-0000-0000-0000-000000000003", title: "Clean the garage", kind: "once",
+      target: 1, due_date: today, created_by: userId, deleted_at: new Date().toISOString() } });
+  await page.evaluate(() => window.dispatchEvent(new Event("lifelock:refresh")));
+  const offersSection = page.locator("#home-panel .offers");
+  await offersSection.getByText("📨 Task requests").waitFor();
+  await offersSection.getByText("from Partner, every day · with Partner", { exact: false }).waitFor();
+
+  await offersSection.getByText("Partner declined “Clean the garage”").waitFor();
+  await shot("task-requests");
+  await offersSection.getByRole("button", { name: "Accept Fix the bike" }).click();
+  await page.getByText("✅ “Fix the bike” is on your list.").waitFor();
+  await offersSection.getByRole("button", { name: "Dismiss: Partner declined Clean the garage" }).click();
+  await offersSection.waitFor({ state: "hidden" });
+  assert.deepEqual(offerCalls, [{ name: "respond_task_offer", p_task_id: offeredTask.id, p_accept: true },
+    { name: "dismiss_task_offer", p_task_id: "40000000-0000-0000-0000-000000000003", p_user: partnerId }]);
+  tasks.splice(tasks.indexOf(offeredTask), 1);
+  for (let index = assignments.length - 1; index >= 0; index -= 1) {
+    if (assignments[index].task_id === offeredTask.id) assignments.splice(index, 1);
+  }
+  await page.evaluate(() => window.dispatchEvent(new Event("lifelock:refresh")));
   await page.getByRole("button", { name: "Tasks", exact: true }).click();
 
   const shopPanel = page.locator("#shop-panel");

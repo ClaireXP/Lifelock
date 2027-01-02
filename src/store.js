@@ -26,6 +26,7 @@ export function createStore(supabase, user, notify) {
   const data = {
     state: null, tasks: [], profiles: [], assignments: [], completions: [], voids: [],
     ledger: [], dayResults: [], rewards: [], purchases: [], rewardsReady: true, kudos: [], kudosReady: true,
+    offers: [], offersReady: false,
     water: { settings: [], logs: [], ready: true },
     steps: { settings: [], ready: false },
     goals: { targets: [], logs: [], bonuses: [], ready: true },
@@ -69,6 +70,18 @@ export function createStore(supabase, user, notify) {
       return { kudos, kudosReady: true };
     } catch (error) {
       if (missingTable(error)) return { kudos: [], kudosReady: false };
+      throw error;
+    }
+  }
+
+  // Task offers (accept/decline) arrive with migration 000024; until then assigning works as before.
+  async function loadOffers() {
+    try {
+      const offers = await readAll(supabase, "task_offers", ["created_at", "task_id", "user_id"], undefined,
+        "*, task:tasks(id, title, kind, target, due_date, created_by, deleted_at)");
+      return { offers, offersReady: true };
+    } catch (error) {
+      if (missingTable(error)) return { offers: [], offersReady: false };
       throw error;
     }
   }
@@ -168,7 +181,7 @@ export function createStore(supabase, user, notify) {
       if (stateResult.error) throw stateResult.error;
       const since = addDays(stateResult.data.local_date, -HISTORY_DAYS);
       const recent = (query) => query.gte("local_date", since);
-      const [tasks, profiles, assignments, completions, voids, ledger, dayResults, rewardData, water, goals, pets, kudosData, steps] = await Promise.all([
+      const [tasks, profiles, assignments, completions, voids, ledger, dayResults, rewardData, water, goals, pets, kudosData, steps, offerData] = await Promise.all([
         readAll(supabase, "tasks", ["id"], (query) => query.is("deleted_at", null)),
         readAll(supabase, "profiles", ["id"]),
         readAll(supabase, "task_assignments", ["task_id", "user_id"]),
@@ -182,10 +195,11 @@ export function createStore(supabase, user, notify) {
         loadPets(),
         loadKudos(since),
         loadSteps(),
+        loadOffers(),
       ]);
       if (disposed) return;
       Object.assign(data, { state: stateResult.data, tasks, profiles, assignments, completions, voids,
-        ledger, dayResults, water, goals, pets, steps }, rewardData, kudosData);
+        ledger, dayResults, water, goals, pets, steps }, rewardData, kudosData, offerData);
       if (pets.ready) announce(pets.owned, pets.species);
       for (const listener of listeners) listener(data);
       window.dispatchEvent(new CustomEvent("lifelock:state", { detail: data.state }));
