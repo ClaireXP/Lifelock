@@ -1,13 +1,21 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { CHALLENGES, challengeDays, challengeFor, challengeWeeks, recapWeek, upcomingCountdowns } from "../src/couple-ui.js";
+import { CHALLENGES, challengeDays, challengeFor, challengeWeeks, markRecapSeen, pastSummaries, pendingRecaps, recapMonth, recapWeek, upcomingCountdowns } from "../src/couple-ui.js";
 import { EXPECTED_SCHEMA, schemaProblems } from "../src/admin.js";
 
-test("team challenges rotate weekly like the database does", () => {
+const pick = ({ start, end, label }) => ({ start, end, label });
+
+test("team challenges rotated until 2027, then are picked at random each week without repeats", () => {
   assert.equal(challengeFor("2026-01-05").id, "water5");
   assert.equal(challengeFor("2026-01-12").id, "steps4");
   assert.equal(challengeFor("2026-02-23").id, "water5", "seven weeks later it starts over");
   assert.equal(challengeFor("2025-12-29").id, "perfect2", "weeks before the start wrap around");
+  assert.equal(challengeFor("2026-12-28").id, "sleep5", "the week before the switch keeps its challenge");
+  const weeks = Array.from({ length: 200 }, (_, i) => new Date(Date.parse("2026-12-28T00:00:00Z") + i * 7 * 86400000).toISOString().slice(0, 10));
+  const picks = weeks.map((week) => challengeFor(week).id);
+  assert.ok(picks.every((id, i) => i === 0 || id !== picks[i - 1]), "never the same two weeks in a row");
+  assert.equal(new Set(picks).size, 7, "every challenge comes up");
+  assert.notDeepEqual(picks.slice(1, 15), picks.slice(8, 22), "not a fixed 7-week cycle");
   assert.equal(new Set(CHALLENGES.map((item) => item.id)).size, 7);
 });
 
@@ -53,12 +61,33 @@ test("countdowns list upcoming birthdays and anniversaries once each", () => {
   ];
   assert.deepEqual(upcomingCountdowns(events, "2026-03-01").map((item) => [item.icon, item.title]),
     [["💍", "Our anniversary"], ["🎂", "Alex's birthday"]]);
+  assert.deepEqual(upcomingCountdowns(events, "2026-03-01", 28, { "alex's birthday": "duplicate" }).map((item) => item.title), ["Our anniversary"]);
+  assert.deepEqual(upcomingCountdowns([{ title: "Kim's birthday", start_date: "2026-03-29" }, { title: "Lee's birthday", start_date: "2026-03-30" }], "2026-03-01")
+    .map((item) => item.title), ["Kim's birthday"], "only the next 28 days");
 });
 
-test("the recap covers this week on Sunday and last week on Monday and Tuesday", () => {
-  assert.deepEqual(recapWeek("2026-01-11"), { start: "2026-01-05", end: "2026-01-11", label: "This week" });
-  assert.deepEqual(recapWeek("2026-01-13"), { start: "2026-01-05", end: "2026-01-11", label: "Last week" });
-  assert.equal(recapWeek("2026-01-14"), null);
+test("recaps cover this week on Sunday, otherwise last week, plus last month", () => {
+  assert.deepEqual(pick(recapWeek("2026-01-11")), { start: "2026-01-05", end: "2026-01-11", label: "This week" });
+  assert.deepEqual(pick(recapWeek("2026-01-13")), { start: "2026-01-05", end: "2026-01-11", label: "Last week" });
+  assert.deepEqual(pick(recapWeek("2026-01-17")), { start: "2026-01-05", end: "2026-01-11", label: "Last week" });
+  assert.deepEqual(pick(recapMonth("2026-03-02")), { start: "2026-02-01", end: "2026-02-28", label: recapMonth("2026-03-02").title });
+  assert.equal(recapMonth("2026-01-15").start, "2025-12-01");
+});
+
+test("recaps wait on Home until seen, then move to the activity log", () => {
+  const store = new Map();
+  globalThis.localStorage = { getItem: (key) => store.get(key) ?? null, setItem: (key, value) => store.set(key, String(value)) };
+  const data = { state: { local_date: "2026-03-04" }, ledger: [
+    { user_id: "a", local_date: "2026-02-10", xp_delta: 5 }, { user_id: "a", local_date: "2026-02-24", xp_delta: 5 }], dayResults: [] };
+  const app = { user: { id: "a" } };
+  const waiting = pendingRecaps("a", data);
+  assert.deepEqual(waiting.map((period) => `${period.kind}:${period.start}`), ["month:2026-02-01", "week:2026-02-23"]);
+  assert.equal(pastSummaries(app, data).some((period) => period.start === "2026-02-23"), false);
+  assert.deepEqual(pastSummaries(app, data).map((period) => period.start), ["2026-02-09"], "older weeks with activity are in the log");
+  waiting.forEach((period) => markRecapSeen("a", period));
+  assert.deepEqual(pendingRecaps("a", data), []);
+  assert.deepEqual(pastSummaries(app, data).map((period) => `${period.kind}:${period.start}`), ["week:2026-02-23", "week:2026-02-09", "month:2026-02-01"]);
+  delete globalThis.localStorage;
 });
 
 test("the app flags a database that is behind it", () => {

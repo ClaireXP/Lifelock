@@ -1,12 +1,14 @@
 import { partnerStyle } from "./accent.js";
-import { weekStart } from "./goals.js";
+import { periodBounds, weekStart } from "./goals.js";
 import { addDays } from "./health.js";
 import { isBirthday, relativeDays } from "./planner.js";
+import { COUNTDOWN_HIDE_EVENT, HIDE_REASONS, hiddenCountdowns, setCountdownHidden, titleKey } from "./countdown-hide.js";
 import { rivalryPoints, rivalryScores } from "./rivalry-ui.js";
 import { todayCriteria } from "./streak-tiers.js";
 import { button, element } from "./ui.js";
 
-// Mirrors lifelock_private.team_challenge (migration 25): the list rotates every Monday from 2026-01-05.
+// Mirrors lifelock_private.team_challenge (migration 26). Until 2027-01-04 the list rotated every Monday
+// from 2026-01-05; after that each week is a seeded random pick that never repeats the week before.
 export const CHALLENGES = [
   { id: "water5", metric: "water", goal: 5, icon: "💧", text: "hit the water goal on 5 days" },
   { id: "steps4", metric: "steps", goal: 4, icon: "👟", text: "hit the step goal on 4 days" },
@@ -19,9 +21,17 @@ export const CHALLENGES = [
 export const CHALLENGE_REWARD = 25;
 const CLAIM_WINDOW_DAYS = 20;
 
+const weeksSince = (start, week) => Math.round((Date.parse(`${week}T00:00:00Z`) - Date.parse(`${start}T00:00:00Z`)) / (7 * 86400000));
+const mod7 = (value) => ((value % 7) + 7) % 7;
+const shuffleStep = (k) => Math.floor(((k * 2654435761 + 40503) % 4294967296) / 65536) % 6;
+
 export function challengeFor(week) {
-  const weeks = Math.round((Date.parse(`${week}T00:00:00Z`) - Date.parse("2026-01-05T00:00:00Z")) / (7 * 86400000));
-  return CHALLENGES[((weeks % 7) + 7) % 7];
+  const n = weeksSince("2026-01-05", week);
+  const r = weeksSince("2027-01-04", week);
+  if (r < 0) return CHALLENGES[mod7(n)];
+  let index = mod7(n - r - 1);
+  for (let k = 0; k <= r; k += 1) index = (index + 1 + shuffleStep(k)) % 7;
+  return CHALLENGES[index];
 }
 
 // Finished (settled) days that week that count, like lifelock_private.team_challenge_days.
@@ -63,11 +73,14 @@ function dateOf(event) {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
 }
 
-// Birthdays and anniversaries in the next `days` days, soonest first, one per name and date.
-export function upcomingCountdowns(events, today, days = 60) {
+// Birthdays and anniversaries in the next `days` days, soonest first, one per name and date,
+// skipping titles the user hid ({ [lowercased title]: reason }).
+export const COUNTDOWN_DAYS = 28;
+export function upcomingCountdowns(events, today, days = COUNTDOWN_DAYS, hidden = {}) {
   const last = addDays(today, days);
   const seen = new Set();
   return (events || []).map((event) => {
+    if (hidden[titleKey(event.title)]) return null;
     const birthday = isBirthday(event);
     if (!birthday && !/anniversar/i.test(event.title || "")) return null;
     const date = dateOf(event);
@@ -80,23 +93,65 @@ export function upcomingCountdowns(events, today, days = 60) {
   }).filter(Boolean).sort((a, b) => a.date.localeCompare(b.date) || a.title.localeCompare(b.title));
 }
 
-// The week the recap covers: this week on Sunday, last week on Monday and Tuesday, otherwise none.
-export function recapWeek(today) {
-  const weekday = new Date(`${today}T00:00:00Z`).getUTCDay();
-  if (weekday === 0) return { start: weekStart(today), end: today, label: "This week" };
-  if (weekday === 1 || weekday === 2) {
-    const end = addDays(weekStart(today), -1);
-    return { start: weekStart(end), end, label: "Last week" };
-  }
-  return null;
+export const RECAP_SEEN_EVENT = "lifelock:recap-seen";
+const RECAP_WEEKS = 12;
+const RECAP_MONTHS = 2;
+const weekTitle = (start) => `Week of ${new Date(`${start}T00:00:00Z`).toLocaleDateString(undefined, { month: "short", day: "numeric", timeZone: "UTC" })}`;
+const monthTitle = (start) => new Date(`${start}T00:00:00Z`).toLocaleDateString(undefined, { month: "long", year: "numeric", timeZone: "UTC" });
+
+export function weekPeriod(start, label = null) {
+  return { kind: "week", start, end: addDays(start, 6), label: label || weekTitle(start), title: weekTitle(start) };
 }
 
-export function recapFor(data, userId, partnerId, week) {
+export function monthPeriod(start) {
+  const { end } = periodBounds(start, "month");
+  return { kind: "month", start, end: addDays(end, -1), label: monthTitle(start), title: monthTitle(start) };
+}
+
+// The week the recap card offers: this week on Sunday (the push arrives Sunday evening), otherwise last week.
+export function recapWeek(today) {
+  const weekday = new Date(`${today}T00:00:00Z`).getUTCDay();
+  if (weekday === 0) return weekPeriod(weekStart(today), "This week");
+  return weekPeriod(weekStart(addDays(weekStart(today), -1)), "Last week");
+}
+
+export function recapMonth(today) {
+  return monthPeriod(periodBounds(addDays(periodBounds(today, "month").start, -1), "month").start);
+}
+
+const inPeriod = (row, period) => row.local_date >= period.start && row.local_date <= period.end;
+export function hasActivity(data, userId, period) {
+  return [...(data.dayResults || []), ...(data.ledger || [])].some((row) => row.user_id === userId && inPeriod(row, period));
+}
+
+const dismissKey = (userId, kind) => `lifelock:${kind === "month" ? "recap-month" : "recap"}-dismissed:${userId}`;
+export const recapSeen = (userId, period) => localStorage.getItem(dismissKey(userId, period.kind)) === period.start;
+export const markRecapSeen = (userId, period) => localStorage.setItem(dismissKey(userId, period.kind), period.start);
+
+// Recaps to show on Home: last month's and last week's (or this week's on Sunday) until you've seen them.
+export function pendingRecaps(userId, data) {
+  const today = data.state.local_date;
+  return [recapMonth(today), recapWeek(today)].filter((period) => !recapSeen(userId, period) && hasActivity(data, userId, period));
+}
+
+// Finished weeks and months for the activity log, minus the ones still waiting on Home.
+export function pastSummaries(store, data) {
+  const userId = store.user.id;
+  const today = data.state.local_date;
+  const waiting = new Set(pendingRecaps(userId, data).map((period) => `${period.kind}:${period.start}`));
+  const periods = [];
+  for (let start = addDays(weekStart(today), -7), n = 0; n < RECAP_WEEKS; start = addDays(start, -7), n += 1) periods.push(weekPeriod(start));
+  for (let month = recapMonth(today), n = 0; n < RECAP_MONTHS; month = recapMonth(month.start), n += 1) periods.push(month);
+  return periods.filter((period) => period.end < today && !waiting.has(`${period.kind}:${period.start}`) && hasActivity(data, userId, period));
+}
+
+export function recapFor(data, userId, partnerId, period) {
   const person = (id) => {
-    const scores = rivalryScores(data, id, "week", week.end);
-    const streakDays = (data.dayResults || []).filter((row) => row.user_id === id && row.outcome === "rewarded"
-      && row.local_date >= week.start && row.local_date <= week.end).length;
-    return { ...scores, streakDays };
+    const scores = rivalryScores(data, id, period.kind, period.end);
+    const streakDays = (data.dayResults || []).filter((row) => row.user_id === id && row.outcome === "rewarded" && inPeriod(row, period)).length;
+    const coins = (data.ledger || []).filter((row) => row.user_id === id && inPeriod(row, period))
+      .reduce((total, row) => total + Math.max(0, Number(row.coin_delta) || 0), 0);
+    return { ...scores, streakDays, coins };
   };
   const you = person(userId);
   const them = partnerId ? person(partnerId) : null;
@@ -104,6 +159,28 @@ export function recapFor(data, userId, partnerId, week) {
   return { you, them, yourPoints, theirPoints };
 }
 
+export function summaryContent(store, data, period) {
+  const partner = data.profiles.find((profile) => profile.id !== store.user.id);
+  const { you, them, yourPoints, theirPoints } = recapFor(data, store.user.id, partner?.id, period);
+  const name = partner ? store.nameFor(partner.id) : null;
+  const span = period.kind === "month" ? "month" : "week";
+  const line = (icon, label, mine, theirs) => element("div", { className: "row recap-row" },
+    element("span", { className: "grow" }, `${icon} ${label}`),
+    element("strong", {}, String(mine)),
+    them ? element("span", { className: "muted small recap-them" }, `${name}: ${theirs}`) : null);
+  const headline = !them ? `Here's how your ${span} went.`
+    : yourPoints > theirPoints ? `You won the rivalry ${yourPoints}–${theirPoints}! 🏆`
+      : theirPoints > yourPoints ? `${name} won the rivalry ${theirPoints}–${yourPoints}. Next ${span}'s yours! 💪`
+        : `Rivalry tied ${yourPoints}–${theirPoints} 🤝`;
+  return element("div", { className: "card recap-card" },
+    element("p", {}, element("strong", {}, headline)),
+    element("div", { className: "list-card" },
+      line("🔥", "Streak days", you.streakDays, them?.streakDays),
+      line("✅", "Tasks done", you.tasks, them?.tasks),
+      line("🎯", "Goals hit", you.goals, them?.goals),
+      line("⭐", "XP earned", you.xp.toLocaleString(), them?.xp.toLocaleString()),
+      line("🪙", "Coins earned", you.coins.toLocaleString(), them?.coins.toLocaleString())));
+}
 export function challengeCard(store) {
   const node = element("section", { className: "group team-challenge" });
   function render(data) {
@@ -152,54 +229,59 @@ export function countdownsCard(store, calendarSync) {
   function render() {
     if (!store.data.state || !calendarSync) { node.hidden = true; return; }
     const today = store.data.state.local_date;
-    const items = upcomingCountdowns(calendarSync.state.events, today).slice(0, 5);
-    node.hidden = !items.length;
-    if (!items.length) { node.replaceChildren(); return; }
-    node.replaceChildren(
-      element("h3", { className: "group-title" }, "🎂 Coming up"),
-      element("div", { className: "list-card" }, ...items.map((item) => {
-        const days = Math.round((Date.parse(`${item.date}T00:00:00Z`) - Date.parse(`${today}T00:00:00Z`)) / 86400000);
-        return element("div", { className: "row" },
-          element("span", { className: "row-emoji", "aria-hidden": "true" }, item.icon),
-          element("span", { className: "grow" }, element("strong", {}, item.title),
-            item.icon === "🎂" && days > 0 && days <= 14 ? element("span", { className: "muted small" }, " · 🎁 time to think about a gift") : null),
-          element("span", { className: `small countdown-days${days <= 7 ? " soon" : ""}` }, relativeDays(item.date, today)));
-      })));
+    const hidden = hiddenCountdowns(store.user.id);
+    const items = upcomingCountdowns(calendarSync.state.events, today, COUNTDOWN_DAYS, hidden).slice(0, 5);
+    const hiddenCount = Object.keys(hidden).length;
+    node.hidden = !items.length && !hiddenCount;
+    if (node.hidden) { node.replaceChildren(); return; }
+    if (!items.some((item) => titleKey(item.title) === open)) open = null;
+    const rows = items.flatMap((item) => {
+      const days = Math.round((Date.parse(`${item.date}T00:00:00Z`) - Date.parse(`${today}T00:00:00Z`)) / 86400000);
+      const isOpen = open === titleKey(item.title);
+      const row = element("button", { type: "button", className: "row countdown-row", "aria-expanded": String(isOpen), title: "Hide this from Coming up" },
+        element("span", { className: "row-emoji", "aria-hidden": "true" }, item.icon),
+        element("span", { className: "grow" }, element("strong", {}, item.title),
+          item.icon === "🎂" && days > 0 && days <= 14 ? element("span", { className: "muted small" }, " · 🎁 time to think about a gift") : null),
+        element("span", { className: `small countdown-days${days <= 7 ? " soon" : ""}` }, relativeDays(item.date, today)));
+      row.addEventListener("click", () => { open = isOpen ? null : titleKey(item.title); render(); });
+      if (!isOpen) return [row];
+      return [row, element("div", { className: "countdown-actions" },
+        ...HIDE_REASONS.map((reason) => button(reason.label, () => setCountdownHidden(store.user.id, item.title, reason.id), "chip")),
+        button("Cancel", () => { open = null; render(); }, "link-button"))];
+    });
+    node.replaceChildren(...[
+      element("div", { className: "group-head" },
+        element("h3", { className: "group-title" }, "🎂 Coming up"),
+        hiddenCount ? button(showHidden ? "Done" : `Hidden (${hiddenCount})`, () => { showHidden = !showHidden; render(); }, "link-button") : null),
+      items.length ? element("div", { className: "list-card" }, ...rows)
+        : element("p", { className: "muted small" }, `Nothing in the next ${COUNTDOWN_DAYS} days.`),
+      showHidden && hiddenCount ? element("div", { className: "list-card countdown-hidden" }, ...Object.entries(hidden).map(([title, reason]) =>
+        element("div", { className: "row" },
+          element("span", { className: "grow" }, title, element("span", { className: "muted small" }, ` · ${HIDE_REASONS.find((r) => r.id === reason)?.label || "hidden"}`)),
+          button("Show again", () => setCountdownHidden(store.user.id, title, null), "link-button")))) : null,
+    ].filter(Boolean));
   }
-  const stops = [store.subscribe(render), calendarSync?.subscribe(render)];
+  let open = null;
+  let showHidden = false;
+  window.addEventListener(COUNTDOWN_HIDE_EVENT, render);
+  const stops = [store.subscribe(render), calendarSync?.subscribe(render), () => window.removeEventListener(COUNTDOWN_HIDE_EVENT, render)];
   return { node, dispose: () => stops.forEach((stop) => stop?.()) };
 }
 
 export function recapCard(store) {
   const node = element("section", { className: "group weekly-recap", hidden: "" });
-  const key = () => `lifelock:recap-dismissed:${store.user.id}`;
   function render(data) {
-    const week = recapWeek(data.state.local_date);
-    const partner = data.profiles.find((profile) => profile.id !== store.user.id);
-    node.hidden = !week || localStorage.getItem(key()) === week.start;
-    if (node.hidden) { node.replaceChildren(); return; }
-    const { you, them, yourPoints, theirPoints } = recapFor(data, store.user.id, partner?.id, week);
-    const name = partner ? store.nameFor(partner.id) : null;
-    const line = (icon, label, mine, theirs) => element("div", { className: "row recap-row" },
-      element("span", { className: "grow" }, `${icon} ${label}`),
-      element("strong", {}, String(mine)),
-      them ? element("span", { className: "muted small recap-them" }, `${name}: ${theirs}`) : null);
-    const headline = !them ? "Here's how your week went."
-      : yourPoints > theirPoints ? `You won the rivalry ${yourPoints}–${theirPoints}! 🏆`
-        : theirPoints > yourPoints ? `${name} won the rivalry ${theirPoints}–${yourPoints}. Next week's yours! 💪`
-          : `Rivalry tied ${yourPoints}–${theirPoints} 🤝`;
-    node.replaceChildren(
+    const periods = pendingRecaps(store.user.id, data);
+    node.hidden = !periods.length;
+    node.replaceChildren(...periods.map((period) => element("div", { className: "recap-block", "data-recap": period.kind },
       element("div", { className: "group-head" },
-        element("h3", { className: "group-title" }, `🏆 ${week.label} in review`),
-        button("Dismiss", () => { localStorage.setItem(key(), week.start); render(store.data); }, "link-button")),
-      element("div", { className: "card recap-card" },
-        element("p", {}, element("strong", {}, headline)),
-        element("div", { className: "list-card" },
-          line("🔥", "Streak days", you.streakDays, them?.streakDays),
-          line("✅", "Tasks done", you.tasks, them?.tasks),
-          line("🎯", "Goals hit", you.goals, them?.goals),
-          line("⭐", "XP earned", you.xp.toLocaleString(), them?.xp.toLocaleString()))));
+        element("h3", { className: "group-title" }, `${period.kind === "month" ? "🗓️" : "🏆"} ${period.label} in review`),
+        button("Got it", () => { markRecapSeen(store.user.id, period); window.dispatchEvent(new Event(RECAP_SEEN_EVENT)); }, "link-button")),
+      summaryContent(store, data, period),
+      element("p", { className: "muted tiny" }, "After you tap Got it, this stays in your 📜 Activity at the bottom of Home."))));
   }
   const unsubscribe = store.subscribe(render);
-  return { node, dispose: unsubscribe };
+  const again = () => render(store.data);
+  window.addEventListener(RECAP_SEEN_EVENT, again);
+  return { node, dispose: () => { unsubscribe(); window.removeEventListener(RECAP_SEEN_EVENT, again); } };
 }

@@ -11,7 +11,7 @@ import { createSheet } from "./sheet.js";
 import { mountShop } from "./shop-ui.js";
 import { mountStats } from "./stats-ui.js";
 import { createStore } from "./store.js";
-import { loadAdminStatus, schemaProblems } from "./admin.js";
+import { EXPECTED_SCHEMA, loadAdminStatus, schemaProblems } from "./admin.js";
 import { button, element, errorMessage } from "./ui.js";
 import "./style.css";
 
@@ -142,8 +142,9 @@ if (!supabaseUrl || !supabaseKey) {
     loadAdminStatus(supabase).then((status) => {
       const problems = schemaProblems(status);
       if (current !== generation || !problems.length) return;
-      schemaBanner.replaceChildren(element("strong", {}, "⚠️ The database needs an update. "),
-        element("span", {}, `${problems.join(" ")} Until then some features may not work. Tap for details.`));
+      const pushOnly = status && (status.schema_version ?? 0) >= EXPECTED_SCHEMA;
+      schemaBanner.replaceChildren(element("strong", {}, pushOnly ? "⚠️ Notifications need a database update. " : "⚠️ The database needs an update. "),
+        element("span", {}, `${problems.join(" ")} Until then ${pushOnly ? "some notification types may not send" : "some features may not work"}. Tap for details.`));
       schemaBanner.hidden = false;
     }).catch(() => {});
     root.replaceChildren(

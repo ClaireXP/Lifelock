@@ -5,7 +5,7 @@ export const HOME_SECTIONS = [
   { id: "stats", label: "🪙 Coins, XP today & freezes" },
   { id: "checkin", label: "📝 Check-in" },
   { id: "offers", label: "📨 Task requests" },
-  { id: "recap", label: "🏆 Weekly recap" },
+  { id: "recap", label: "🏆 Weekly & monthly recaps" },
   { id: "kudos", label: "🎉 Kudos" },
   { id: "challenge", label: "🤝 Team challenge" },
   { id: "goals", label: "🎯 Goals" },
@@ -14,6 +14,7 @@ export const HOME_SECTIONS = [
   { id: "rewards", label: "🎁 Rewards to enjoy" },
   { id: "partner", label: "💞 Partner" },
   { id: "rivalry", label: "⚔️ Rivalry" },
+  { id: "activity", label: "📜 Activity & past recaps" },
 ];
 export const HOME_ORDER_EVENT = "lifelock:home-order";
 const key = (userId) => `lifelock:home-order:${userId}`;
@@ -24,6 +25,7 @@ export function normalizeOrder(saved) {
   const order = Array.isArray(saved) ? [...new Set(saved.filter((id) => ids.includes(id)))] : [];
   ids.forEach((id, index) => {
     if (order.includes(id)) return;
+    if (index === ids.length - 1) { order.push(id); return; }
     const before = ids.slice(0, index).reverse().find((previous) => order.includes(previous));
     order.splice(before ? order.indexOf(before) + 1 : 0, 0, id);
   });

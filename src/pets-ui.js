@@ -386,7 +386,8 @@ export function questInfo(store, userId = store.user.id) {
     level: state.petXp(species.id) != null ? levelForXp(state.petXp(species.id)) : null,
     nextStage: STAGES[next.stage],
     fraction: tierFraction(next.tier),
-    timed: timedAhead(species, stage).length > 0,
+    // Only when an unfinished goal for the very next evolution is timed.
+    timed: pending.some(isTimed),
     goals: pending.map((criterion) => `${describeCriterion(criterion, state.species, { quest: true })} (${criterionValue(criterion)})`),
   };
 }

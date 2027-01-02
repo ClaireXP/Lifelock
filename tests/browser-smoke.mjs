@@ -425,7 +425,7 @@ try {
     else if (name === "calendar_events") data = calendarEvents;
     else if (name === "calendar_sources") data = calendarSources;
     else if (name === "push_preferences") data = notificationPreferences ? [notificationPreferences] : [];
-    else if (name === "admin_status") data = { schema_version: 25, push_installed: true, push_schema_version: 2, push_scheduler: true,
+    else if (name === "admin_status") data = { schema_version: 26, push_installed: true, push_schema_version: 2, push_scheduler: true,
       settle_scheduled: true, keepalive_at: new Date(Date.now() - 3600000).toISOString(), keepalive_pings: 4 };
     else if (name === "team_challenge_claims") data = [];
     else if (name === "claim_team_challenge") data = { xp: 25, coins: 25 };
@@ -591,6 +591,7 @@ try {
   const heroQuest = page.locator('#home-panel .hero [data-quest="cat"]');
   await heroQuest.getByText("Egg", { exact: true }).waitFor();
   assert.equal(await heroQuest.getByText(/→/).count(), 0, "the next stage is only in the To reach list below");
+  assert.equal(await page.locator("#home-panel .hero .timed-chip").count(), 0, "the cat's timed goal is a later stage, so no Timed tag yet");
   assert.match(await heroQuest.locator("strong").first().textContent(), /^Cat/, "the card is titled with the pet's name");
   await page.locator("#home-panel .hero").getByRole("button", { name: /^Cat \(Egg\), feeling/ }).waitFor();
   assert.doesNotMatch(await page.locator("#home-panel .level-line").textContent(), /Cat/, "the pet's name isn't repeated in the level line");
@@ -613,8 +614,8 @@ try {
   await note.waitFor();
   const moodFace = (await page.locator("#home-panel .hero .mood-face").textContent()).trim();
   assert.equal((await note.locator(".pet-note-face").textContent()).trim(), moodFace, "the note shows the same face as the Home pet");
-  assert.match(await note.textContent(), /means I'm \w+\./, "the note says what the face means");
-  assert.match(await note.locator(".pet-note-phrase").textContent(), /^“.+”$/, "the pet says one of its phrases");
+  assert.doesNotMatch(await note.textContent(), /on my picture means|[“”]/, "no face explanation or quote marks; the legend covers faces");
+  assert.ok((await note.locator(".pet-note-why").textContent()).length > 20, "the pet's statement includes a phrase");
   await note.getByText("What do my faces mean?").click();
   assert.equal(await note.locator(".mood-legend li").count(), 9);
   assert.equal(await note.locator(".mood-legend li.current").count(), 1, "today's mood is highlighted in the legend");
@@ -656,6 +657,12 @@ try {
   assert.equal(await challenge.locator(".challenge-row").count(), 2, "the team challenge shows both of you");
   await challenge.scrollIntoViewIfNeeded();
   await shot("team-challenge");
+  const activity = page.locator("#home-panel #activity");
+  await activity.getByText("Streak day kept").first().waitFor();
+  assert.match(await activity.textContent(), /\+13 XP/, "the activity log shows what each reward paid");
+  assert.doesNotMatch(await activity.textContent(), /null/);
+  await activity.scrollIntoViewIfNeeded();
+  await shot("activity");
   await together.scrollIntoViewIfNeeded();
   await shot("together");
   const scrolledTo = await page.evaluate(() => window.scrollY);
@@ -727,7 +734,7 @@ try {
   await page.getByText("🏁 Next streak milestone: 3 days (1 to go) · +15 XP, +10 coins").waitFor();
   assert.equal(await page.locator("#home-panel .streak-count strong").textContent(), "2", "a safe today counts right away");
   await page.locator("#home-panel .streak-banner").getByLabel("Tasks: met today").waitFor();
-  assert.match(await page.locator("#home-panel .streak-banner").textContent(), /3\/5 \+5 · 4\/5 \+10 · 5\/5 \+15/, "each tier shows its flat reward");
+  assert.match(await page.locator("#home-panel .streak-banner").textContent(), /3\/5 \+5 · 4\/5 \+10 · 5\/5 \+15 XP & 🪙 a day/, "each tier shows its flat reward");
   await page.locator("#home-panel .streak-banner").getByLabel(/^Sleep: (met today|not met this morning)/).waitFor(); // this morning's check-in logged last night's sleep
   dayResults.push({ user_id: userId, local_date: today, outcome: "rewarded", streak: 3,
     snapshot: { tasks: [], milestone: { streak: 3, xp: 15, coins: 10 } } });
@@ -1109,6 +1116,17 @@ try {
   assert.deepEqual(createdGoogleEvents[0].recurrence, ["RRULE:FREQ=YEARLY"]);
   assert.ok(calendarEvents.some((saved) => saved.title === "Sam's birthday"));
 
+  await page.getByRole("button", { name: "Home", exact: true }).click();
+  const comingUp = page.locator(".countdowns");
+  await comingUp.locator(".countdown-row", { hasText: "Friend's birthday" }).click();
+  await comingUp.getByRole("button", { name: "🎉 Not a birthday" }).click();
+  await comingUp.locator(".countdown-row", { hasText: "Friend's birthday" }).waitFor({ state: "detached" });
+  await comingUp.locator(".countdown-row", { hasText: "Sam's birthday" }).waitFor();
+  await comingUp.getByRole("button", { name: "Hidden (1)" }).click();
+  await comingUp.getByRole("button", { name: "Show again" }).click();
+  await comingUp.locator(".countdown-row", { hasText: "Friend's birthday" }).waitFor();
+  await page.getByRole("button", { name: "Calendar", exact: true }).click();
+
   googleEvents = [];
   await calendarPanel.getByRole("button", { name: "⟳ Update" }).click();
   await page.getByText("Updated 2 calendars.").waitFor();
@@ -1223,7 +1241,7 @@ try {
   assert.deepEqual(notificationPreferences.water_times, ["13:00", "16:00", "18:30"]);
   assert.deepEqual([notificationPreferences.offer_enabled, notificationPreferences.kudos_enabled, notificationPreferences.recap_enabled],
     [true, false, true], "instant notification types have their own switches");
-  await sheet.locator("#admin-settings").getByText("Version 25 (app expects 25)").waitFor();
+  await sheet.locator("#admin-settings").getByText("Version 26 (app expects 26)").waitFor();
   await sheet.locator("#admin-settings").getByText(/1 hr ago · 4 total/).waitFor();
   assert.equal(await page.locator(".schema-banner").isHidden(), true, "no update banner when the database is current");
   await sheet.getByLabel("Weight (lb)").fill("150");

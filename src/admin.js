@@ -1,7 +1,7 @@
 import { button, element, errorMessage } from "./ui.js";
 
 // What this version of the app expects. Bump with each new migration / push schema change.
-export const EXPECTED_SCHEMA = 25;
+export const EXPECTED_SCHEMA = 26;
 export const EXPECTED_PUSH_SCHEMA = 2;
 
 export const BACKUP_TABLES = [
@@ -21,7 +21,7 @@ export function schemaProblems(status) {
     problems.push(`Run the database migrations through #${EXPECTED_SCHEMA} in Supabase's SQL editor.`);
   }
   if (status.push_installed && (status.push_schema_version ?? 0) < EXPECTED_PUSH_SCHEMA) {
-    problems.push("Rerun supabase/push/schema.sql in Supabase's SQL editor so every notification type works.");
+    problems.push("Rerun supabase/push/schema.sql (the notifications add-on) in Supabase's SQL editor; the main database is up to date.");
   }
   return problems;
 }

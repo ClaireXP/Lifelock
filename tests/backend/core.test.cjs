@@ -1082,6 +1082,17 @@ async function main () {
   await asUser(C)
   await fails('select public.admin_status()', /not an approved/)
 
+  await owner()
+  const randomSql = fs.readFileSync(migration.replace('000000_lifelock_core', '000026_lifelock_random_challenge'), 'utf8')
+  await exec(randomSql)
+  await exec(randomSql)
+  const { challengeFor } = await import('../../src/couple-ui.js')
+  const sqlPicks = (await db.query(`select w::date::text as week, (select id from lifelock_private.team_challenge(w::date)) as id
+    from generate_series(date '2026-10-05', date '2029-12-31', interval '7 days') w`)).rows
+  assert.deepEqual(sqlPicks.map((row) => row.id), sqlPicks.map((row) => challengeFor(row.week).id), 'the app and database pick the same challenge')
+  await asUser(A)
+  assert.equal((await one('select public.lifelock_schema_version() as v')).v, 26)
+
   await asUser(A)
   const oops = (await one(`select (public.save_task(null,'Oops','','daily',1,null,'shared',array['${A}'::uuid])).id as id`)).id
   assert.equal((await one(`select public.delete_task('${oops}','test password') as r`)).r.deleted, true)

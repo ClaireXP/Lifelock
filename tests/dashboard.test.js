@@ -182,6 +182,7 @@ test("a saved Home order keeps its choices and slots in sections it doesn't know
   const saved = normalizeOrder(["rivalry", "pet", "bogus", "pet"]);
   assert.equal(saved.length, all.length, "every section appears once");
   assert.deepEqual(saved.slice(0, 3), ["rivalry", "pet", "streak"], "missing sections follow the one before them by default");
+  assert.equal(saved.at(-1), all.at(-1), "a section that belongs at the bottom stays at the bottom");
 });
 
 test("the pet's phrase mixes staples, the time of day and its species", () => {
@@ -194,4 +195,14 @@ test("the pet's phrase mixes staples, the time of day and its species", () => {
   assert.ok(morning.some((line) => /water lover/.test(line)), "lines for what the species' quest trains");
   assert.equal(petPhrase({ species, hour: 8 }, () => 0), petPhrases({ species, hour: 8 })[0]);
   assert.equal(petPhrase({ species, hour: 8 }, () => 0.9999), petPhrases({ species, hour: 8 }).at(-1));
+  const cat = petPhrases({ species: { id: "cat", name: "Cat", blurb: "Naps a lot." }, hour: 8 });
+  assert.ok(cat.includes("Meow!") && cat.includes("I'm so glad you didn't furrrget about me."), "each species has its own lines");
+});
+
+test("every species has its own sound and several lines", async () => {
+  const { SPECIES_PHRASES } = await import("../src/pet-phrases.js");
+  const fs = await import("node:fs");
+  const ids = [...fs.readFileSync(new URL("../supabase/pets/species.sql", import.meta.url), "utf8").matchAll(/^\s*\('([a-z_]+)',\s*'/gm)].map((m) => m[1]);
+  assert.ok(ids.length > 40);
+  for (const id of ids) assert.ok((SPECIES_PHRASES[id] || []).length >= 5, `${id} has at least 5 lines`);
 });

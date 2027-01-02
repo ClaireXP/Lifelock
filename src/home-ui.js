@@ -3,6 +3,7 @@ import { creatureMood, levelForXp, levelProgress, MOODS, petPhrase } from "./cre
 import { goalsHomeCard } from "./goals-ui.js";
 import { kudosCard } from "./kudos-ui.js";
 import { offersCard } from "./offers-ui.js";
+import { activityCard } from "./activity.js";
 import { challengeCard, countdownsCard, recapCard } from "./couple-ui.js";
 import { addDays } from "./health.js";
 import { HOME_ORDER_EVENT, homeOrder } from "./home-order.js";
@@ -64,9 +65,7 @@ function petNote(mood, petName, phrase) {
       element("span", {},
         element("span", { className: "muted tiny" }, `💌 A note from ${petName}`),
         element("strong", { className: "pet-note-feeling" }, mood.message))),
-    element("p", { className: "small pet-note-why" }, mood.why),
-    element("p", { className: "small pet-note-phrase" }, `“${phrase}”`),
-    element("p", { className: "muted tiny" }, `The ${mood.face} on my picture means I'm ${mood.label.toLowerCase()}.`),
+    element("p", { className: "small pet-note-why" }, `${mood.why} ${phrase}`),
     element("details", { className: "more" }, element("summary", { className: "small" }, "What do my faces mean?"),
       element("ul", { className: "mood-legend small" }, ...MOODS.map((item) =>
         element("li", { className: item.key === mood.key ? "current" : "" },
@@ -99,8 +98,9 @@ export function mountHome(container, store, { goTo, openCheckIn, calendarSync })
   const challenge = challengeCard(store);
   const countdowns = countdownsCard(store, calendarSync);
   const recap = recapCard(store);
+  const activity = activityCard(store);
   const sections = { pet: hero, streak: streakBanner, stats, checkin: checkInRow, offers: offers.node, kudos: kudos.node,
-    challenge: challenge.node, countdowns: countdowns.node, recap: recap.node,
+    challenge: challenge.node, countdowns: countdowns.node, recap: recap.node, activity: activity.node,
     goals: goals.node, today, rewards: waiting, partner, rivalry: rivalry.node };
   const arrange = () => container.replaceChildren(...homeOrder(store.user.id).map((id) => sections[id]));
   arrange();
@@ -240,7 +240,7 @@ export function mountHome(container, store, { goTo, openCheckIn, calendarSync })
       element("span", { className: "streak-info" },
         element("span", { className: `small streak-today${safe ? " good" : ""}` }, todayLine),
         chips,
-        element("span", { className: "muted tiny" }, [3, 4, 5].map((hits) => `${hits}/5 +${tierReward(hits)}`).join(" · ")),
+        element("span", { className: "muted tiny" }, `${[3, 4, 5].map((hits) => `${hits}/5 +${tierReward(hits)}`).join(" · ")} XP & 🪙 a day`),
         progressBar((streak - previous) / (next.streak - previous), "Progress to next streak milestone"),
         milestone));
     announceMilestones(data);
@@ -311,6 +311,6 @@ export function mountHome(container, store, { goTo, openCheckIn, calendarSync })
   return {
     setCheckIn(status) { checkIn = status; renderCheckIn(); },
     dispose() { unsubscribe(); window.removeEventListener(HOME_ORDER_EVENT, arrange); goals.dispose(); rivalry.dispose(); kudos.dispose(); offers.dispose();
-      challenge.dispose(); countdowns.dispose(); recap.dispose(); },
+      challenge.dispose(); countdowns.dispose(); recap.dispose(); activity.dispose(); },
   };
 }

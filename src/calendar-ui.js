@@ -1,5 +1,6 @@
 import { buildEventBody, canWriteCalendar, createEvent } from "./calendar.js";
 import { calendarColor, syncResultMessage, timeAgo } from "./calendar-settings-ui.js";
+import { hiddenCountdowns, markedNotBirthday } from "./countdown-hide.js";
 import { addDays } from "./health.js";
 import {
   dateAt, dayOutcome, eventsOn, formatClock, isAllDay, isBirthday, layoutTimed, localDay, monthMatrix, progressOf,
@@ -77,9 +78,10 @@ export function mountCalendar(container, store, calendarSync, { openSettings }) 
   const showTasks = () => filter !== "events";
   const events = () => showEvents() ? calendarSync.state.events : [];
   const tasksFor = (day) => showTasks() && store.data.state ? tasksOn(store.data, store.user.id, day, today()) : [];
-  const colorFor = (event) => isBirthday(event) ? BIRTHDAY_COLOR : calendarColor(calendarSync.state.sources, event.calendar_id);
+  const birthday = (event) => isBirthday(event) && !markedNotBirthday(hiddenCountdowns(store.user.id), event);
+  const colorFor = (event) => birthday(event) ? BIRTHDAY_COLOR : calendarColor(calendarSync.state.sources, event.calendar_id);
   const calendarName = (event) => calendarSync.state.sources.find((source) => source.calendar_id === event.calendar_id)?.calendar_name || "Calendar";
-  const displayTitle = (event) => isBirthday(event) ? `🎂 ${event.title}` : event.title;
+  const displayTitle = (event) => birthday(event) ? `🎂 ${event.title}` : event.title;
 
   function setView(next, day = cursor) {
     view = next;

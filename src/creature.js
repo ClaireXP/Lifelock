@@ -1,3 +1,5 @@
+import { SPECIES_PHRASES } from "./pet-phrases.js";
+
 // Mirrors lifelock_private.level_for: the largest L with 25*(L-1)*(L+2) <= xp.
 export function xpForLevel(level) {
   return 25 * (level - 1) * (level + 2);
@@ -114,7 +116,7 @@ export function timeOfDay(hour) {
 export function petPhrases({ species, tags = [], hour }) {
   const own = species ? [`Fun fact about me: ${species.blurb.charAt(0).toLowerCase()}${species.blurb.slice(1)}`,
     `Being a ${species.name.toLowerCase()} is the best. I'd know.`] : [];
-  return [...STAPLE_PHRASES, ...TIME_PHRASES[timeOfDay(hour)], ...own,
+  return [...STAPLE_PHRASES, ...TIME_PHRASES[timeOfDay(hour)], ...own, ...(SPECIES_PHRASES[species?.id] || []),
     ...tags.map((tag) => TAG_PHRASES[tag]).filter(Boolean)];
 }
 

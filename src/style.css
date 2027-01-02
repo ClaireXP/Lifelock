@@ -162,7 +162,6 @@ dialog.sheet::backdrop { background: rgba(0, 0, 0, .55); }
 .pet-note-face { font-size: 2rem; line-height: 1; flex: none; }
 .pet-note-feeling { font-size: 1.05rem; }
 .pet-note-why { margin: 0; }
-.pet-note-phrase { margin: 0; font-style: italic; }
 .pet-note p.muted { margin: 0; }
 .mood-legend { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 6px; }
 .mood-legend li { padding: 4px 8px; border-radius: 10px; }
@@ -658,4 +657,21 @@ dialog.sheet.page { max-height: 94vh; height: 94vh; }
 .challenge-row.them .challenge-dot.done { background: var(--partner, #ff8fb1); }
 .countdown-days { white-space: nowrap; color: var(--muted, inherit); }
 .countdown-days.soon { color: var(--accent); font-weight: 700; }
+.countdown-row { width: 100%; text-align: left; background: none; border: 0; font: inherit; color: inherit; cursor: pointer; }
+.countdown-actions { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding: 6px 12px 10px; }
+.countdown-hidden { margin-top: 8px; }
 .recap-them { min-width: 88px; text-align: right; }
+
+/* Activity log */
+.recap-block + .recap-block { margin-top: 14px; }
+.recap-block > .muted.tiny { margin: 6px 2px 0; }
+.activity-list .activity-day { padding: 8px 14px 6px; background: var(--surface-2, rgba(255, 255, 255, 0.03)); text-transform: uppercase; letter-spacing: 0.04em; font-weight: 700; }
+.activity-row { gap: 10px; padding: 10px 14px; }
+.activity-text { min-width: 0; overflow-wrap: anywhere; font-size: 0.92rem; }
+.activity-amounts { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; flex-shrink: 0; }
+.activity-amount { font-size: 0.82rem; font-weight: 700; color: var(--good, #34c77b); white-space: nowrap; }
+.activity-amount.coins { color: #f5c542; }
+.activity-amount.minus { color: var(--muted); }
+.summary-toggle { width: 100%; background: none; border: 0; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.activity-summary .recap-card { margin: 0 10px 10px; }
+.activity-more { margin-top: 8px; }
