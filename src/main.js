@@ -11,6 +11,7 @@ import { createSheet } from "./sheet.js";
 import { mountShop } from "./shop-ui.js";
 import { mountStats } from "./stats-ui.js";
 import { createStore } from "./store.js";
+import { loadAdminStatus, schemaProblems } from "./admin.js";
 import { button, element, errorMessage } from "./ui.js";
 import "./style.css";
 
@@ -33,12 +34,24 @@ if (!supabaseUrl || !supabaseKey) {
   let cleanup = () => {};
   const notifyBox = element("div", { className: "toast", role: "status", "aria-live": "polite", hidden: "" });
   let toastTimer;
-  function notify(message, isError = false) {
-    notifyBox.textContent = message;
+  // action: { label, run } adds a button (e.g. Undo) and keeps the toast up longer.
+  function notify(message, isError = false, action = null) {
+    const text = element("span", { className: "grow" }, message);
+    if (action && !isError) {
+      const actionButton = button(action.label, async () => {
+        notifyBox.hidden = true;
+        clearTimeout(toastTimer);
+        try { await action.run(); } catch (error) { notify(errorMessage(error), true); }
+      }, "toast-action");
+      notifyBox.replaceChildren(text, actionButton);
+    } else {
+      notifyBox.replaceChildren(text);
+    }
     notifyBox.classList.toggle("error", isError);
+    notifyBox.classList.toggle("has-action", Boolean(action && !isError));
     notifyBox.hidden = false;
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => { notifyBox.hidden = true; }, 6000);
+    toastTimer = setTimeout(() => { notifyBox.hidden = true; }, action && !isError ? 10000 : 6000);
   }
 
   async function showSession(session) {
@@ -123,15 +136,26 @@ if (!supabaseUrl || !supabaseKey) {
     store.openCheckIn = checkInSheet.open;
     const avatar = element("button", { type: "button", className: "avatar", "aria-label": "Settings",
       onClick: settingsSheet.open }, initials || "⚙");
+    // Shown to everyone when the database is behind this version of the app.
+    const schemaBanner = element("button", { type: "button", className: "schema-banner", hidden: "",
+      onClick: () => openSettings("admin-settings") });
+    loadAdminStatus(supabase).then((status) => {
+      const problems = schemaProblems(status);
+      if (current !== generation || !problems.length) return;
+      schemaBanner.replaceChildren(element("strong", {}, "⚠️ The database needs an update. "),
+        element("span", {}, `${problems.join(" ")} Until then some features may not work. Tap for details.`));
+      schemaBanner.hidden = false;
+    }).catch(() => {});
     root.replaceChildren(
       element("header", { className: "app-header" },
         element("h1", {}, "Life", element("span", { className: "accent-text" }, "lock")),
         avatar),
+      schemaBanner,
       element("main", { className: "app-main" }, ...Object.values(panels)),
       element("nav", { className: "bottom-nav", "aria-label": "Main navigation" }, ...navButtons),
       notifyBox,
     );
-    const home = mountHome(panels.home, store, { goTo, openCheckIn: checkInSheet.open });
+    const home = mountHome(panels.home, store, { goTo, openCheckIn: checkInSheet.open, calendarSync });
     const stats = mountStats(statsSheet.body, store, () => statsSheet.dialog.open);
     const cleanups = [
       home.dispose,

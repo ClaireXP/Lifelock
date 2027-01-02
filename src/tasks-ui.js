@@ -13,6 +13,11 @@ import { checkedIn } from "./streak-tiers.js";
 const KIND_LABELS = { daily: "Daily", weekly: "Weekly", x_per_week: "Several times a week", once: "One-time" };
 const SECTIONS_KEY = "lifelock:task-sections";
 
+// Toast text with an Undo button that runs the reverse change.
+const withUndo = (text, undo) => ({ text, undo });
+const setCompletion = (store, task, completed, localDate) => store.mutate("set_completion",
+  { p_task_id: task.id, p_completed: completed, p_local_date: localDate }, completed ? "Checked again." : "Undone.");
+
 export function canEdit(task, userId) {
   return task.visibility === "shared" || task.created_by === userId;
 }
@@ -34,24 +39,28 @@ export function completionToggle(store, task, status) {
   check.addEventListener("change", async () => {
     check.disabled = true;
     const checked = check.checked;
+    const day = data.state.local_date;
     const result = await store.mutate("set_completion", {
-      p_task_id: task.id, p_completed: checked, p_local_date: data.state.local_date,
+      p_task_id: task.id, p_completed: checked, p_local_date: day,
     }, null);
     if (!result) { check.checked = !checked; check.disabled = false; return; }
-    store.notify(checked ? `Nice! “${task.title}” done.${result.xp ? ` +${result.xp} XP` : ""}` : "Task unchecked.");
+    const text = checked ? `Nice! “${task.title}” done.${result.xp ? ` +${result.xp} XP` : ""}` : "Task unchecked.";
+    store.notify(text, false, { label: "Undo", run: () => setCompletion(store, task, !checked, day) });
   });
   return check;
 }
 
-export async function adjustCount(store, task, owner, delta) {
+export async function adjustCount(store, task, owner, delta, undoable = true) {
   const name = owner === store.user.id ? "" : ` for ${store.nameFor(owner)}`;
+  const day = memberDate(store, owner);
   const result = await store.mutate("adjust_task_count", { p_task_id: task.id, p_user_id: owner, p_delta: delta,
-    p_local_date: memberDate(store, owner) }, null);
+    p_local_date: day }, null);
   if (!result) return false;
   const progress = `${result.week_count}/${result.target} this week`;
-  store.notify(delta > 0
+  const text = delta > 0
     ? `${result.week_count >= result.target ? "Goal met! " : ""}“${task.title}” ${progress}${name}. +${result.xp ?? 5} XP`
-    : `Took one back: “${task.title}” ${progress}${name}.`);
+    : `Took one back: “${task.title}” ${progress}${name}.`;
+  store.notify(text, false, undoable ? { label: "Undo", run: () => adjustCount(store, task, owner, -delta, false) } : null);
   return true;
 }
 
@@ -117,8 +126,11 @@ async function uncheckFor(store, task, owner) {
   const name = store.nameFor(owner);
   if (!await confirmSheet(`Uncheck ${possessive(name)} task?`,
     `“${task.title}” won't count as done for ${name} today, and whoever did it loses the 5 XP.`, "Uncheck it", { danger: true })) return false;
+  const day = memberDate(store, owner);
+  const doers = currentCompletion(task, owner, day, store.data.completions)?.done_by || [owner];
   return Boolean(await store.mutate("mark_task", { p_task_id: task.id, p_user_id: owner, p_completed: false,
-    p_local_date: memberDate(store, owner), p_doers: null }, `“${task.title}” unchecked for ${name}.`));
+    p_local_date: day, p_doers: null }, withUndo(`“${task.title}” unchecked for ${name}.`, () => store.mutate("mark_task",
+    { p_task_id: task.id, p_user_id: owner, p_completed: true, p_local_date: day, p_doers: doers }, "Checked again."))));
 }
 
 // "Who did it?" for one member's copy of a task. The completion counts for that member;
@@ -132,21 +144,32 @@ export function openWhoDidIt(store, task, owner) {
   const sheet = createSheet("Who did it?");
   const mark = async (forUser, doers, message) => store.mutate("mark_task", { p_task_id: task.id, p_user_id: forUser,
     p_completed: true, p_local_date: memberDate(store, forUser), p_doers: doers }, message);
+  // Unchecks every copy this choice checked off.
+  const undoMarks = (copies) => async () => {
+    for (const [forUser, day] of copies) {
+      if (!await store.mutate("mark_task", { p_task_id: task.id, p_user_id: forUser, p_completed: false,
+        p_local_date: day, p_doers: null }, null)) return;
+    }
+    store.notify("Undone.");
+  };
   const choose = async (doers) => {
     for (const node of sheet.body.querySelectorAll("button")) node.disabled = true;
     const both = doers.length > 1;
     let ok;
     if (both && partner && assigned.includes(user.id) && assigned.includes(partner.id)) {
+      const copies = [[user.id, memberDate(store, user.id)]];
       ok = await mark(user.id, [user.id], null);
       const theirs = partnerStatus(store, task, partner.id);
       if (ok && !theirs.completed && theirs.canComplete) {
+        copies.push([partner.id, memberDate(store, partner.id)]);
         ok = await mark(partner.id, [partner.id], null);
       }
-      if (ok) store.notify(`Teamwork! “${task.title}” done for both of you. +5 XP each`);
+      if (ok) store.notify(`Teamwork! “${task.title}” done for both of you. +5 XP each`, false, { label: "Undo", run: undoMarks(copies) });
     } else {
       const who = both ? "you both" : doers[0] === user.id ? "you" : store.nameFor(doers[0]);
       const forWhom = owner === user.id ? "" : ` for ${ownerName}`;
-      ok = await mark(owner, doers, `“${task.title}” done${forWhom}. +5 XP for ${who}`);
+      ok = await mark(owner, doers, withUndo(`“${task.title}” done${forWhom}. +5 XP for ${who}`,
+        undoMarks([[owner, memberDate(store, owner)]])));
     }
     if (ok) sheet.close();
     else for (const node of sheet.body.querySelectorAll("button")) node.disabled = false;
@@ -326,7 +349,12 @@ function deleteForm(store, task, sheet) {
           ? `Too many attempts. Try again in ${data.retry_after_seconds} seconds.`
           : "Incorrect admin password or admin password is not configured.");
       }
-      notify("Task deleted.");
+      notify("Task deleted.", false, { label: "Undo", run: async () => {
+        const { error: undoError } = await supabase.rpc("restore_task", { p_task_id: task.id });
+        if (undoError) throw undoError;
+        notify(`“${task.title}” is back.`);
+        await store.refresh();
+      } });
       sheet.close();
       try { await store.refresh(); } catch (error) { notify(`Deleted, but refresh failed: ${errorMessage(error)}`, true); }
     } catch (error) { notify(errorMessage(error), true); }
@@ -380,14 +408,14 @@ export function openTaskActions(store, task) {
       ? button(hasPartner ? "↩️  Mark your part not done" : "↩️  Mark not done", async () => {
         const result = await store.mutate("set_completion", {
           p_task_id: task.id, p_completed: false, p_local_date: data.state.local_date,
-        }, "Task unchecked.");
+        }, withUndo("Task unchecked.", () => setCompletion(store, task, true, data.state.local_date)));
         if (result) sheet.close();
       }, "action-row")
       : button(hasPartner && assigned.length > 1 ? "✅  Mark your part complete…" : hasPartner ? "✅  Mark complete…" : "✅  Mark complete", async () => {
         if (hasPartner) { sheet.close(); openWhoDidIt(store, task, user.id); return; }
         const result = await store.mutate("set_completion", {
           p_task_id: task.id, p_completed: true, p_local_date: data.state.local_date,
-        }, `Nice! “${task.title}” done.`);
+        }, withUndo(`Nice! “${task.title}” done.`, () => setCompletion(store, task, false, data.state.local_date)));
         if (result) sheet.close();
       }, "action-row"));
   }

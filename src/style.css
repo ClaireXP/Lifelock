@@ -62,6 +62,10 @@ ul { margin: 8px 0 0; padding-left: 18px; display: grid; gap: 4px; }
 .nav-button[aria-current="page"] .nav-icon { filter: none; transform: scale(1.1); }
 .toast { position: fixed; bottom: calc(80px + env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%); width: max-content; max-width: calc(100vw - 32px); background: #e8edf8; color: #151a22; border-radius: 14px; padding: 12px 16px; z-index: 20; box-shadow: 0 6px 28px #0009; font-size: .9rem; }
 .toast.error { background: #ffc9cb; color: #611e25; }
+.toast.has-action:not([hidden]) { display: flex; align-items: center; gap: 14px; }
+.toast-action { background: none; border: 0; padding: 4px 2px; color: #2457c5; font: inherit; font-weight: 800; cursor: pointer; }
+.schema-banner { display: block; max-width: 600px; margin: 4px auto 0; width: calc(100% - 40px); text-align: left; background: #3b2a10; color: #ffd98a; border: 1px solid #7a5a1c; border-radius: 14px; padding: 10px 14px; font: inherit; font-size: .85rem; cursor: pointer; }
+.schema-banner[hidden] { display: none; }
 
 /* Controls */
 /* 16px minimum stops iOS Safari from zooming the page when a field is focused. */
@@ -644,3 +648,14 @@ dialog.sheet.page { max-height: 94vh; height: 94vh; }
 .home-order-row .small-button { min-width: 36px; padding-inline: 8px; }
 .offer-actions { display: flex; gap: 6px; flex: none; margin-left: auto; }
 .offer-row { flex-wrap: wrap; }
+
+/* Team challenge, countdowns and weekly recap */
+.challenge-card, .recap-card { display: grid; gap: 10px; }
+.challenge-card p, .recap-card p { margin: 0; }
+.challenge-dots { display: flex; gap: 4px; }
+.challenge-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--line); }
+.challenge-dot.done { background: var(--accent); }
+.challenge-row.them .challenge-dot.done { background: var(--partner, #ff8fb1); }
+.countdown-days { white-space: nowrap; color: var(--muted, inherit); }
+.countdown-days.soon { color: var(--accent); font-weight: 700; }
+.recap-them { min-width: 88px; text-align: right; }

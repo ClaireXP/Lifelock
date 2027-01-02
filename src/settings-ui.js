@@ -9,6 +9,7 @@ import { petLabel, petState, pfpContent, profilePet } from "./pets-ui.js";
 import { HOME_SECTIONS, homeOrder, saveHomeOrder } from "./home-order.js";
 import { clockValueToLead, leadToClockValue } from "./task-model.js";
 import { isBirthday } from "./planner.js";
+import { adminCard } from "./admin.js";
 
 // Presets (minutes before) for each reminder type; stored values that aren't presets are shown too.
 const TIMED_OPTIONS = [0, 5, 10, 15, 30, 60, 120, 1440];
@@ -125,19 +126,23 @@ export function mountSettings(container, store, calendarSync) {
       fallback: ["10:00", "13:00", "16:00", "19:00"], field: "Nudge me at (skipped once you hit today's water goal)" },
     { key: "steps_enabled", leadsKey: "steps_times", habit: true, label: "👟 Take steps", picker: clockTimes("Steps"),
       fallback: ["12:00", "17:00", "20:00"], field: "Nudge me at (skipped once you hit today's step goal)" },
+    { key: "offer_enabled", toggleOnly: true, label: "📨 Task requests & replies",
+      field: "Right away when your partner asks you to do a task, or accepts or declines one you asked them to do" },
+    { key: "kudos_enabled", toggleOnly: true, label: "🎉 Kudos & cheers", field: "Right away when your partner sends you kudos or a cheer" },
+    { key: "recap_enabled", toggleOnly: true, label: "🏆 Weekly recap", field: "Sundays at 7 PM" },
   ];
   const typeToggles = new Map(TYPES.map((type) => {
-    const toggle = element("input", { type: "checkbox", className: "switch", role: "switch", "aria-label": `${type.label.replace(/^[^\p{L}]+/u, "")} reminders` });
+    const toggle = element("input", { type: "checkbox", className: "switch", role: "switch", "aria-label": `${type.label.replace(/^[^\p{L}]+/u, "")} ${type.toggleOnly ? "notifications" : "reminders"}` });
     toggle.checked = !type.habit;
-    toggle.addEventListener("change", () => { type.picker.disabled = !toggle.checked; });
+    toggle.addEventListener("change", () => { if (type.picker) type.picker.disabled = !toggle.checked; });
     return [type.key, toggle];
   }));
   const typeRows = TYPES.map((type) => element("div", { className: "notify-type" },
     element("label", { className: "notify-type-head" }, element("strong", {}, type.label), typeToggles.get(type.key)),
     element("span", { className: "muted small" }, type.field),
-    type.picker.element,
+    type.picker?.element || null,
     type.hint || null));
-  const newColumn = /(task|timed_task|calendar|birthday|water|steps)_(enabled|leads|times)/;
+  const newColumn = /(task|timed_task|calendar|birthday|water|steps|offer|kudos|recap)_(enabled|leads|times)/;
   function showBirthdaysFound() {
     const names = new Set((calendarSync?.state?.events || []).filter(isBirthday).map((event) => event.title.trim().toLowerCase()));
     birthdayFound.textContent = names.size
@@ -146,8 +151,9 @@ export function mountSettings(container, store, calendarSync) {
   }
   function showPreferences() {
     for (const type of TYPES) {
-      type.picker.set(type.habit ? preferences[type.leadsKey] ?? type.fallback : leadsOf(preferences, type.leadsKey, type.single, type.fallback));
       typeToggles.get(type.key).checked = preferences[type.key] ?? !type.habit;
+      if (!type.picker) continue;
+      type.picker.set(type.habit ? preferences[type.leadsKey] ?? type.fallback : leadsOf(preferences, type.leadsKey, type.single, type.fallback));
       type.picker.disabled = !typeToggles.get(type.key).checked;
     }
   }
@@ -155,6 +161,7 @@ export function mountSettings(container, store, calendarSync) {
     const next = { user_id: user.id, enabled };
     for (const type of TYPES) {
       const on = typeToggles.get(type.key).checked;
+      if (type.toggleOnly) { next[type.key] = on; continue; }
       if (type.habit) {
         const times = [...new Set(type.picker.values())].sort();
         if (on && !times.length) throw new Error(`Add at least one time for ${type.label}, or switch it off.`);
@@ -172,12 +179,12 @@ export function mountSettings(container, store, calendarSync) {
     let { error } = await supabase.from("push_preferences").upsert(next);
     // Databases without the newer columns (push schema not rerun yet) still save one time per type when every type is on.
     if (error && newColumn.test(error.message || "")) {
-      const simple = TYPES.every((type) => type.habit ? !next[type.key] : next[type.key] && (type.single ? next[type.leadsKey].length === 1
+      const simple = TYPES.every((type) => type.toggleOnly ? next[type.key] : type.habit ? !next[type.key] : next[type.key] && (type.single ? next[type.leadsKey].length === 1
         : String(next[type.leadsKey]) === String(DEFAULT_BIRTHDAY_LEADS)));
       if (!simple) {
         throw new Error("Several reminders, birthdays, water/step nudges and turning types off need the notification database update: rerun supabase/push/schema.sql in Supabase.");
       }
-      for (const type of TYPES) { delete next[type.key]; delete next[type.leadsKey]; }
+      for (const type of TYPES) { delete next[type.key]; if (type.leadsKey) delete next[type.leadsKey]; }
       ({ error } = await supabase.from("push_preferences").upsert(next));
     }
     if (error) throw error;
@@ -352,7 +359,8 @@ export function mountSettings(container, store, calendarSync) {
   const water = waterSettingsCard(store);
   const goals = goalSettingsCard(store, { waterPanel: water });
   const names = namesCard(store);
-  container.replaceChildren(names.card, picture, appearance, layout, goals.card, calendars.card, reminders, profile, account);
+  const admin = adminCard(store);
+  container.replaceChildren(names.card, picture, appearance, layout, goals.card, calendars.card, reminders, profile, admin.card, account);
   const detectedZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
   if (detectedZone) {
     supabase.rpc("bootstrap_profile", { p_timezone: detectedZone }).single().then(({ data, error }) => {

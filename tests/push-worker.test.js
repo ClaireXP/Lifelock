@@ -50,12 +50,15 @@ test("reminders describe what is coming and when, and later reminders still aler
     { type: "reminder", kind: "task", title: "Dishes", occursAt: day(0, 23, 59) },
     { type: "test", title: "Lifelock test notification" },
     { type: "reminder", kind: "water", title: "💧 3 of 8 cups so far", itemKey: "r:habit:water", occursAt: day(0, 10) },
+    { type: "reminder", kind: "offer", title: "📨 Doug asked you to do “Trash”", itemKey: "i:offer:1", occursAt: day(0, 10) },
+    { type: "reminder", kind: "kudos", title: "📣 Doug cheered you on", itemKey: "i:kudos:1", occursAt: day(0, 10) },
+    { type: "reminder", kind: "recap", title: "🏆 Your weekly recap is ready", itemKey: "r:recap:1", occursAt: day(0, 19) },
   ]) {
     let pending;
     handlers.push({ data: { json: () => payload }, waitUntil(promise) { pending = promise; } });
     await pending;
   }
-  assert.match(shown[0].options.body, /^🎂 Birthday in 7 days \(/);
+  assert.match(shown[0].options.body, /^🎂 Birthday in 7 days \(.*\)\. 🎁 Time to think about a gift!$/);
   assert.equal(shown[1].options.body, "🎂 Birthday tomorrow!");
   assert.equal(shown[1].options.renotify, true);
   assert.equal(shown[2].options.body, "🎂 It's their birthday today! 🎉");
@@ -65,6 +68,9 @@ test("reminders describe what is coming and when, and later reminders still aler
   assert.equal(shown[5].options.renotify, false);
   assert.equal(shown[6].title, "💧 3 of 8 cups so far");
   assert.equal(shown[6].options.body, "Time for a glass of water. Tap to log it.");
+  assert.equal(shown[7].options.body, "Tap to open Lifelock and answer.");
+  assert.equal(shown[8].options.body, "Tap to see it in Lifelock.");
+  assert.match(shown[9].options.body, /how your week went/);
 });
 
 test("notification click opens the app rather than a payload URL", async () => {

@@ -25,6 +25,9 @@ const capital = (text) => text[0].toUpperCase() + text.slice(1);
 function reminderBody(data, now = new Date()) {
   if (data.body) return data.body;
   if (data.type === "test") return "✅ Notifications work! Real reminders show the task or event and when it's due.";
+  if (data.kind === "offer") return "Tap to open Lifelock and answer.";
+  if (data.kind === "kudos") return "Tap to see it in Lifelock.";
+  if (data.kind === "recap") return "See how your week went and who won. 🏆";
   const when = data.occursAt ? new Date(data.occursAt) : null;
   const birthday = data.kind === "birthday" || (data.kind !== "task" && /birthday|\bb[-']?day\b/i.test(data.title || ""));
   const event = data.kind === "calendar" || data.kind === "all_day_event";
@@ -33,7 +36,10 @@ function reminderBody(data, now = new Date()) {
   const time = when.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
   const soon = inWords(Math.round((when.getTime() - now.getTime()) / 60000));
   const at = (text) => `${text} at ${time}${soon && day === "today" ? ` (${soon})` : ""}`;
-  if (birthday) return day === "today" ? "🎂 It's their birthday today! 🎉" : `🎂 Birthday ${day}!`;
+  if (birthday) {
+    if (day === "today") return "🎂 It's their birthday today! 🎉";
+    return day.startsWith("in ") ? `🎂 Birthday ${day}. 🎁 Time to think about a gift!` : `🎂 Birthday ${day}!`;
+  }
   if (data.kind === "water") return "Time for a glass of water. Tap to log it.";
   if (data.kind === "steps") return "Time for a walk or a stretch. Tap to log your steps.";
   if (data.kind === "all_day_event") return `📅 ${capital(day)} · all day`;

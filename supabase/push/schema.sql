@@ -53,7 +53,12 @@ create table if not exists public.push_items (
 );
 -- Water and steps nudges are scheduled items too (see reconcile).
 alter table public.push_items drop constraint if exists push_items_kind_check;
-alter table public.push_items add constraint push_items_kind_check check (kind in ('task', 'calendar', 'water', 'steps'));
+alter table public.push_items add constraint push_items_kind_check
+  check (kind in ('task', 'calendar', 'water', 'steps', 'offer', 'kudos', 'recap'));
+-- Sent right away: task requests & replies and kudos; plus the Sunday-evening weekly recap. On by default.
+alter table public.push_preferences add column if not exists offer_enabled boolean not null default true;
+alter table public.push_preferences add column if not exists kudos_enabled boolean not null default true;
+alter table public.push_preferences add column if not exists recap_enabled boolean not null default true;
 
 -- Nudges at set times of day, skipped once that day's goal is met. Off until switched on.
 alter table public.push_preferences add column if not exists water_enabled boolean not null default false;
@@ -441,8 +446,48 @@ begin
     where i.kind in ('water', 'steps')
       and not exists (select 1 from pg_temp.push_habit_stage s where s.item_key = i.item_key)
       and (i.occurs_at > p_now or i.occurs_at < p_now - interval '2 days');
+
+  -- Weekly recap: Sunday at 7 PM local. Switching it off stops the send (lead_set), so no cleanup is needed.
+  create temporary table if not exists push_recap_stage (
+    item_key text primary key, user_id uuid not null, occurs_at timestamptz not null
+  ) on commit drop;
+  truncate table pg_temp.push_recap_stage;
+  insert into pg_temp.push_recap_stage
+  select 'r:recap:' || p.user_id::text || ':' || to_char(d.day, 'YYYY-MM-DD'), p.user_id,
+    (d.day + time '19:00') at time zone pr.timezone
+  from public.push_preferences p
+  join public.profiles pr on pr.id = p.user_id
+  cross join lateral (select (p_now at time zone pr.timezone)::date + n as day from generate_series(0, 1) n) d
+  where p.enabled and p.recap_enabled and extract(isodow from d.day) = 7 and public.is_active_member(p.user_id)
+    and (d.day + time '19:00') at time zone pr.timezone between p_now - interval '1 hour' and p_now + interval '36 hours';
+  insert into public.push_items(item_key, kind, title, occurs_at, active)
+    select item_key, 'recap', '🏆 Your weekly recap is ready', occurs_at, true from pg_temp.push_recap_stage order by item_key
+    on conflict (item_key) do nothing;
+  insert into public.push_item_recipients(item_key, user_id)
+    select item_key, user_id from pg_temp.push_recap_stage on conflict do nothing;
+  -- Instant and recap notifications only send within a day, then get tidied up.
+  delete from public.push_items i
+    where i.kind in ('offer', 'kudos', 'recap') and i.occurs_at < p_now - interval '2 days';
 end $$;
 revoke all on function push_private.reconcile(timestamptz) from public, anon, authenticated, service_role;
+
+-- Queues a notification to send now (task requests & replies, kudos). Called by the app's database triggers.
+create or replace function push_private.notify_now(p_user uuid, p_kind text, p_key text, p_title text)
+returns void language plpgsql security definer set search_path = '' as $$
+begin
+  if p_kind not in ('offer', 'kudos') then raise exception 'unsupported instant kind %', p_kind; end if;
+  insert into public.push_items(item_key, kind, title, occurs_at, active)
+    values (left(p_key, 200), p_kind, left(p_title, 200), now(), true)
+    on conflict (item_key) do nothing;
+  insert into public.push_item_recipients(item_key, user_id) values (left(p_key, 200), p_user) on conflict do nothing;
+end $$;
+revoke all on function push_private.notify_now(uuid, text, text, text) from public, anon, authenticated, service_role;
+
+-- The app checks this to tell whether this file needs rerunning. Bump it whenever this file changes.
+create or replace function public.push_schema_version() returns integer
+language sql immutable set search_path = '' as $$ select 2 $$;
+revoke all on function public.push_schema_version() from public, anon;
+grant execute on function public.push_schema_version() to authenticated, service_role;
 
 -- True when the owner-created 'lifelock-push' cron job exists and is active; null when it can't be checked.
 create or replace function push_private.scheduler_active()
@@ -520,10 +565,13 @@ create or replace function push_private.lead_set(
   from (select
     case when p_kind = 'water' then p.water_enabled
          when p_kind = 'steps' then p.steps_enabled
+         when p_kind = 'offer' then p.offer_enabled
+         when p_kind = 'kudos' then p.kudos_enabled
+         when p_kind = 'recap' then p.recap_enabled
          when p_kind = 'calendar' and p_birthday then p.birthday_enabled
          when p_kind = 'calendar' then p.calendar_enabled
          when p_timed then p.timed_task_enabled else p.task_enabled end as enabled,
-    case when p_kind in ('water', 'steps') then array[0]
+    case when p_kind in ('water', 'steps', 'offer', 'kudos', 'recap') then array[0]
          when p_kind = 'calendar' and p_birthday then coalesce(p.birthday_leads, array[10080, 0])
          when p_kind = 'calendar' then coalesce(p.calendar_leads, array[p.calendar_lead_minutes])
          when p_timed then coalesce(p.timed_task_leads, array[p.timed_task_lead_minutes])
@@ -587,7 +635,7 @@ begin
 end $$;
 
 -- Recheck entitlement, settings and revision immediately before network delivery.
--- kind is 'task', 'calendar', 'all_day_event', 'birthday', 'water' or 'steps' so the phone can word the reminder.
+-- kind is 'task', 'calendar', 'all_day_event', 'birthday', 'water', 'steps', 'offer', 'kudos' or 'recap' so the phone can word it.
 drop function if exists public.push_delivery(bigint, uuid);
 create function public.push_delivery(p_id bigint, p_lease uuid)
 returns table (endpoint text, p256dh text, auth_key text, title text, kind text, item_key text, occurs_at timestamptz)

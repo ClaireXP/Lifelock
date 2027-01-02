@@ -24,6 +24,8 @@ const kudosRows = [];
 const kudosCalls = [];
 const offers = [];
 const offerCalls = [];
+const restoreCalls = [];
+const deletedTasks = [];
 const reminderSettings = [];
 const tomorrow = new Date(Date.now() + 86400000).toISOString().slice(0, 10);
 const dayAfter = new Date(Date.now() + 2 * 86400000).toISOString().slice(0, 10);
@@ -272,7 +274,7 @@ try {
       const body = request.postDataJSON();
       data = body.p_password === "mock-admin-password"
         ? { deleted: true } : { deleted: false, reason: "invalid_password" };
-      if (data.deleted) tasks.splice(tasks.findIndex((task) => task.id === body.p_task_id), 1);
+      if (data.deleted) deletedTasks.push(...tasks.splice(tasks.findIndex((task) => task.id === body.p_task_id), 1));
     } else if (name === "push_ensure_source") {
       const body = request.postDataJSON();
       const calendar = Boolean(body.p_calendar_id);
@@ -423,6 +425,17 @@ try {
     else if (name === "calendar_events") data = calendarEvents;
     else if (name === "calendar_sources") data = calendarSources;
     else if (name === "push_preferences") data = notificationPreferences ? [notificationPreferences] : [];
+    else if (name === "admin_status") data = { schema_version: 25, push_installed: true, push_schema_version: 2, push_scheduler: true,
+      settle_scheduled: true, keepalive_at: new Date(Date.now() - 3600000).toISOString(), keepalive_pings: 4 };
+    else if (name === "team_challenge_claims") data = [];
+    else if (name === "claim_team_challenge") data = { xp: 25, coins: 25 };
+    else if (name === "restore_task") {
+      const body = request.postDataJSON();
+      restoreCalls.push(body.p_task_id);
+      const task = deletedTasks.find((item) => item.id === body.p_task_id);
+      if (task) tasks.push(task);
+      data = { restored: true, task_id: body.p_task_id };
+    }
     else if (name === "set_accent") { const body = request.postDataJSON(); accentCalls.push(body.p_color); data = { ...profile, accent: body.p_color }; }
     else if (name === "set_picture") { const body = request.postDataJSON(); pictureCalls.push(body.p_species); profile.picture = body.p_species; data = { ...profile }; }
     else { console.error(`Unexpected mocked request: ${request.method()} ${url.pathname}${url.search}`); throw new Error(`Unexpected mocked request: ${request.method()} ${url.pathname}`); }
@@ -638,6 +651,11 @@ try {
   await page.locator("#home-panel").getByRole("button", { name: /^\d+ XP today$/ }).waitFor();
   await rivalry.scrollIntoViewIfNeeded();
   await shot("rivalry");
+  const challenge = page.locator("#home-panel .team-challenge");
+  await challenge.getByText(/This week: both of you/).waitFor();
+  assert.equal(await challenge.locator(".challenge-row").count(), 2, "the team challenge shows both of you");
+  await challenge.scrollIntoViewIfNeeded();
+  await shot("team-challenge");
   await together.scrollIntoViewIfNeeded();
   await shot("together");
   const scrolledTo = await page.evaluate(() => window.scrollY);
@@ -1184,6 +1202,7 @@ try {
   await sheet.getByRole("switch", { name: "Drink water reminders" }).check();
   await sheet.getByLabel("Remove this water time").first().click();
   await sheet.getByLabel("Water time 3").fill("18:30");
+  await sheet.getByRole("switch", { name: "Kudos & cheers notifications" }).uncheck();
   await sheet.getByText(/(Found \d+ birthdays?|No birthdays found) in your synced calendars/).waitFor();
   await shot("settings-notifications");
   const preferenceResponse = page.waitForResponse((response) =>
@@ -1200,6 +1219,11 @@ try {
     notificationPreferences.calendar_enabled, notificationPreferences.birthday_enabled], [true, true, false, true]);
   assert.deepEqual([notificationPreferences.water_enabled, notificationPreferences.steps_enabled], [true, false]);
   assert.deepEqual(notificationPreferences.water_times, ["13:00", "16:00", "18:30"]);
+  assert.deepEqual([notificationPreferences.offer_enabled, notificationPreferences.kudos_enabled, notificationPreferences.recap_enabled],
+    [true, false, true], "instant notification types have their own switches");
+  await sheet.locator("#admin-settings").getByText("Version 25 (app expects 25)").waitFor();
+  await sheet.locator("#admin-settings").getByText(/1 hr ago · 4 total/).waitFor();
+  assert.equal(await page.locator(".schema-banner").isHidden(), true, "no update banner when the database is current");
   await sheet.getByLabel("Weight (lb)").fill("150");
   await sheet.getByLabel("Feet").fill("5");
   await sheet.getByLabel("Inches").fill("6");
@@ -1258,6 +1282,9 @@ try {
   await sheet.getByLabel("Admin password", { exact: true }).fill("mock-admin-password");
   await sheet.getByRole("button", { name: "Confirm delete" }).click();
   await tasksPanel.getByText("Read together", { exact: true }).first().waitFor({ state: "detached" });
+  await page.locator(".toast").getByRole("button", { name: "Undo" }).click();
+  await tasksPanel.getByText("Read together", { exact: true }).first().waitFor();
+  assert.equal(restoreCalls.length, 1, "Undo restores the deleted task");
   assert.deepEqual(errors, []);
   console.log("Browser smoke test passed with mocked backend.");
 } catch (error) {

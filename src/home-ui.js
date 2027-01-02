@@ -3,6 +3,7 @@ import { creatureMood, levelForXp, levelProgress, MOODS, petPhrase } from "./cre
 import { goalsHomeCard } from "./goals-ui.js";
 import { kudosCard } from "./kudos-ui.js";
 import { offersCard } from "./offers-ui.js";
+import { challengeCard, countdownsCard, recapCard } from "./couple-ui.js";
 import { addDays } from "./health.js";
 import { HOME_ORDER_EVENT, homeOrder } from "./home-order.js";
 import { nextMilestone, STREAK_MILESTONES, unseenMilestones } from "./milestones.js";
@@ -73,7 +74,7 @@ function petNote(mood, petName, phrase) {
           element("strong", {}, item.label), element("span", { className: "muted" }, ` · ${item.meaning}`))))));
 }
 
-export function mountHome(container, store, { goTo, openCheckIn }) {
+export function mountHome(container, store, { goTo, openCheckIn, calendarSync }) {
   let currentMood = null;
   let checkIn = null;
   const hero = element("section", { className: "hero" });
@@ -95,7 +96,11 @@ export function mountHome(container, store, { goTo, openCheckIn }) {
   const rivalry = rivalryCard(store);
   const kudos = kudosCard(store);
   const offers = offersCard(store);
+  const challenge = challengeCard(store);
+  const countdowns = countdownsCard(store, calendarSync);
+  const recap = recapCard(store);
   const sections = { pet: hero, streak: streakBanner, stats, checkin: checkInRow, offers: offers.node, kudos: kudos.node,
+    challenge: challenge.node, countdowns: countdowns.node, recap: recap.node,
     goals: goals.node, today, rewards: waiting, partner, rivalry: rivalry.node };
   const arrange = () => container.replaceChildren(...homeOrder(store.user.id).map((id) => sections[id]));
   arrange();
@@ -303,6 +308,7 @@ export function mountHome(container, store, { goTo, openCheckIn }) {
   const unsubscribe = store.subscribe(render);
   return {
     setCheckIn(status) { checkIn = status; renderCheckIn(); },
-    dispose() { unsubscribe(); window.removeEventListener(HOME_ORDER_EVENT, arrange); goals.dispose(); rivalry.dispose(); kudos.dispose(); offers.dispose(); },
+    dispose() { unsubscribe(); window.removeEventListener(HOME_ORDER_EVENT, arrange); goals.dispose(); rivalry.dispose(); kudos.dispose(); offers.dispose();
+      challenge.dispose(); countdowns.dispose(); recap.dispose(); },
   };
 }

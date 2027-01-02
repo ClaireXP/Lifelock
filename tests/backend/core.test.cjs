@@ -1066,6 +1066,97 @@ async function main () {
   assert.equal((await one(`select count(*)::int as n from public.ledger where user_id='${B}'`)).n, bLedgerBefore)
   assert.equal((await one(`select public.give_kudos('${together}','${B}',${T}-1,'meaningful') as r`)).r.xp, 3)
   await owner()
+
+  const adminSql = fs.readFileSync(migration.replace('000000_lifelock_core', '000025_lifelock_admin_and_team'), 'utf8')
+  await exec(adminSql)
+  await exec(adminSql)
+  await asUser(A)
+  assert.equal((await one('select public.lifelock_schema_version() as v')).v, 25)
+  await exec("reset role; set role anon; select set_config('request.jwt.claim.sub','',false)")
+  assert.notEqual((await one('select public.keepalive() as at')).at, null, 'the anon key can ping')
+  assert.equal((await one('select public.keepalive() as at')).at, null, 'at most one recorded ping a minute')
+  await fails('select public.admin_status()', /permission denied/)
+  await asUser(A)
+  const status = (await one('select public.admin_status() as s')).s
+  assert.deepEqual([status.schema_version, status.push_installed, status.keepalive_pings], [25, false, 1])
+  await asUser(C)
+  await fails('select public.admin_status()', /not an approved/)
+
+  await asUser(A)
+  const oops = (await one(`select (public.save_task(null,'Oops','','daily',1,null,'shared',array['${A}'::uuid])).id as id`)).id
+  assert.equal((await one(`select public.delete_task('${oops}','test password') as r`)).r.deleted, true)
+  await exec(`select public.restore_task('${oops}')`)
+  assert.equal((await one(`select deleted_at from public.tasks where id='${oops}'`)).deleted_at, null, 'undo brings it back')
+  await fails(`select public.restore_task('${oops}')`, /not found or not deleted/)
+  await exec(`select public.delete_task('${oops}','test password')`)
+  await owner()
+  await exec(`update public.tasks set deleted_at = now() - interval '20 minutes' where id='${oops}'`)
+  await asUser(A)
+  await fails(`select public.restore_task('${oops}')`, /too late/)
+
+  await owner()
+  const week = (await one(`select date_trunc('week', ${T} - 7)::date::text as ws`)).ws
+  const challenge = await one(`select * from lifelock_private.team_challenge('${week}')`)
+  const fillWeek = (user, met) => exec(`
+    insert into public.day_results(user_id, local_date, timezone, outcome, streak, xp_awarded, coins_awarded, multiplier, snapshot)
+    select '${user}', d::date, 'UTC', '${met ? 'rewarded' : 'missed'}', 1, 0, 0, 1,
+      jsonb_build_object('hits', ${met ? 5 : 0}, 'criteria', jsonb_build_object('water', ${met}, 'steps', ${met},
+        'sleep', ${met}, 'screen', ${met}, 'tasks', ${met}))
+    from generate_series('${week}'::date, '${week}'::date + 6, interval '1 day') d
+    on conflict (user_id, local_date) do update set outcome = excluded.outcome, snapshot = excluded.snapshot`)
+  await fillWeek(A, true)
+  await fillWeek(B, false)
+  await asUser(A)
+  await fails(`select public.claim_team_challenge('${week}')`, new RegExp(`everyone needs ${challenge.goal}`))
+  await fails(`select public.claim_team_challenge('${week}'::date + 1)`, /Monday/)
+  await owner()
+  await fillWeek(B, true)
+  const aBefore = await one(`select xp, coins from public.profiles where id='${A}'`)
+  await asUser(A)
+  assert.deepEqual((await one(`select public.claim_team_challenge('${week}') as r`)).r,
+    { week_start: week, challenge: challenge.id, xp: 25, coins: 25 })
+  await fails(`select public.claim_team_challenge('${week}')`, /already claimed/)
+  const aAfter = await one(`select xp, coins from public.profiles where id='${A}'`)
+  assert.deepEqual([Number(aAfter.xp) - Number(aBefore.xp), Number(aAfter.coins) - Number(aBefore.coins)], [25, 25])
+  assert.equal((await rows('select user_id from public.team_challenge_claims')).length, 1, 'each person claims their own')
+  await asUser(B)
+  await exec(`select public.claim_team_challenge('${week}')`)
+
+  // With the push system installed, task requests, replies and kudos queue a notification right away.
+  await owner()
+  await exec(fs.readFileSync(path.resolve(__dirname, '../../supabase/calendar/calendar.sql'), 'utf8'))
+  await exec(fs.readFileSync(path.resolve(__dirname, '../../supabase/push/schema.sql'), 'utf8'))
+  await asUser(A)
+  const pushed = async () => {
+    await owner()
+    return rows(`select i.kind, i.title, r.user_id from public.push_items i join public.push_item_recipients r using (item_key)
+      where i.kind in ('offer','kudos') order by i.published_at, i.title`)
+  }
+  const trash = (await one(`select (public.save_task(null,'Trash','','once',1,${T}+1,'shared',array['${B}'::uuid])).id as id`)).id
+  await asUser(B)
+  await exec(`select public.respond_task_offer('${trash}', false)`)
+  await asUser(A)
+  const chore2 = (await one(`select (public.save_task(null,'Laundry','','once',1,${T}+1,'shared',array['${B}'::uuid])).id as id`)).id
+  await asUser(B)
+  await exec(`select public.respond_task_offer('${chore2}', true)`)
+  await owner()
+  await exec(`insert into public.completions(task_id,user_id,local_date,completed) values ('${chore2}','${B}',${T},true) on conflict do nothing`)
+  await asUser(A)
+  await exec(`select public.give_kudos('${chore2}','${B}',${T},'cheer','Nice!')`)
+  assert.deepEqual((await pushed()).map(r => [r.kind, r.title, r.user_id]), [
+    ['offer', '📨 Your partner asked you to do “Trash”', B],
+    ['offer', '🙅 Dylan declined “Trash”', A],
+    ['offer', '📨 Your partner asked you to do “Laundry”', B],
+    ['offer', '✅ Dylan accepted “Laundry”', A],
+    ['kudos', '📣 Your partner cheered you on for “Laundry”: “Nice!”', B],
+  ])
+  await exec(`create or replace function push_private.notify_now(p_user uuid, p_kind text, p_key text, p_title text) returns void
+    language plpgsql as $$ begin raise exception 'push is broken'; end $$`)
+  await asUser(A)
+  await exec(`select public.save_task(null,'Still saves','','once',1,${T}+1,'shared',array['${B}'::uuid])`)
+  await owner()
+  assert.equal((await one("select count(*)::int as n from public.task_offers o join public.tasks t on t.id = o.task_id where t.title = 'Still saves'")).n, 1,
+    'a broken push never blocks saving')
   await db.close()
   console.log('core backend checks passed')
 }

@@ -26,7 +26,7 @@ export function createStore(supabase, user, notify) {
   const data = {
     state: null, tasks: [], profiles: [], assignments: [], completions: [], voids: [],
     ledger: [], dayResults: [], rewards: [], purchases: [], rewardsReady: true, kudos: [], kudosReady: true,
-    offers: [], offersReady: false,
+    offers: [], offersReady: false, challengeClaims: [], challengesReady: false,
     water: { settings: [], logs: [], ready: true },
     steps: { settings: [], ready: false },
     goals: { targets: [], logs: [], bonuses: [], ready: true },
@@ -82,6 +82,17 @@ export function createStore(supabase, user, notify) {
       return { offers, offersReady: true };
     } catch (error) {
       if (missingTable(error)) return { offers: [], offersReady: false };
+      throw error;
+    }
+  }
+
+  // Team challenge claims arrive with migration 25.
+  async function loadChallengeClaims(since) {
+    try {
+      const claims = await readAll(supabase, "team_challenge_claims", ["week_start", "user_id"], (query) => query.gte("week_start", since));
+      return { challengeClaims: claims, challengesReady: true };
+    } catch (error) {
+      if (missingTable(error)) return { challengeClaims: [], challengesReady: false };
       throw error;
     }
   }
@@ -181,7 +192,7 @@ export function createStore(supabase, user, notify) {
       if (stateResult.error) throw stateResult.error;
       const since = addDays(stateResult.data.local_date, -HISTORY_DAYS);
       const recent = (query) => query.gte("local_date", since);
-      const [tasks, profiles, assignments, completions, voids, ledger, dayResults, rewardData, water, goals, pets, kudosData, steps, offerData] = await Promise.all([
+      const [tasks, profiles, assignments, completions, voids, ledger, dayResults, rewardData, water, goals, pets, kudosData, steps, offerData, claimData] = await Promise.all([
         readAll(supabase, "tasks", ["id"], (query) => query.is("deleted_at", null)),
         readAll(supabase, "profiles", ["id"]),
         readAll(supabase, "task_assignments", ["task_id", "user_id"]),
@@ -196,10 +207,11 @@ export function createStore(supabase, user, notify) {
         loadKudos(since),
         loadSteps(),
         loadOffers(),
+        loadChallengeClaims(since),
       ]);
       if (disposed) return;
       Object.assign(data, { state: stateResult.data, tasks, profiles, assignments, completions, voids,
-        ledger, dayResults, water, goals, pets, steps }, rewardData, kudosData, offerData);
+        ledger, dayResults, water, goals, pets, steps }, rewardData, kudosData, offerData, claimData);
       if (pets.ready) announce(pets.owned, pets.species);
       for (const listener of listeners) listener(data);
       window.dispatchEvent(new CustomEvent("lifelock:state", { detail: data.state }));
@@ -217,7 +229,8 @@ export function createStore(supabase, user, notify) {
       const { data: result, error } = await supabase.rpc(name, args);
       if (error) throw error;
       request?.clear();
-      if (success) notify(success);
+      if (success?.undo) notify(success.text, false, { label: "Undo", run: success.undo });
+      else if (success) notify(success);
       try { await refresh(); } catch (error) { notify(`Saved, but refresh failed: ${errorMessage(error)}`, true); }
       return result ?? true;
     } catch (error) {

@@ -366,6 +366,49 @@ test("water and steps nudges fire at chosen times, show progress, and stop once 
   }
 });
 
+test("instant notifications send right away, follow their toggles, and the recap lands Sunday at 7 PM", async () => {
+  const db = await setup();
+  try {
+    await db.exec(`
+      insert into public.profiles values ('${a}','UTC');
+      insert into public.push_preferences(user_id,enabled) values ('${a}',true);
+      insert into public.push_devices(user_id,endpoint,p256dh,auth_key)
+        values ('${a}','https://fcm.googleapis.com/now',repeat('A',87),repeat('B',22));
+      select push_private.notify_now('${a}','offer','i:offer:1','📨 Doug asked you to do “Dishes”');
+      select push_private.notify_now('${a}','kudos','i:kudos:1','📣 Doug cheered you on');
+      select push_private.notify_now('${a}','offer','i:offer:1','duplicate key is ignored');
+    `);
+    await assert.rejects(db.exec(`select push_private.notify_now('${a}','task','x','nope')`), /unsupported/);
+    const sent = async () => {
+      await db.query("select * from public.push_claim(100)");
+      return (await db.query(`select p.title, p.kind from push_private.deliveries d
+        cross join lateral public.push_delivery(d.id, d.lease_id) p where d.state = 'leased' order by p.kind`)).rows;
+    };
+    assert.deepEqual(await sent(), [
+      { title: "📣 Doug cheered you on", kind: "kudos" },
+      { title: "📨 Doug asked you to do “Dishes”", kind: "offer" },
+    ]);
+    await db.exec(`update push_private.deliveries set state = 'sent', lease_id = null, lease_until = null;
+      update public.push_preferences set kudos_enabled = false;
+      select push_private.notify_now('${a}','kudos','i:kudos:2','🎉 Doug sent you big kudos');
+      select push_private.notify_now('${a}','offer','i:offer:2','🙅 Doug declined “Trash”');`);
+    assert.deepEqual((await sent()).map((r) => r.kind), ["offer"], "a switched-off type sends nothing");
+
+    // Saturday 2026-03-07 20:00 UTC: Sunday's 7 PM recap is within the next 36 hours.
+    await db.exec("select push_private.reconcile('2026-03-07T20:00:00Z')");
+    const recap = await db.query("select item_key, title, occurs_at from public.push_items where kind = 'recap'");
+    assert.deepEqual(recap.rows.map((r) => [r.item_key, r.title, r.occurs_at.toISOString()]),
+      [[`r:recap:${a}:2026-03-08`, "🏆 Your weekly recap is ready", "2026-03-08T19:00:00.000Z"]]);
+    await db.exec("select push_private.reconcile(now() + interval '3 days')");
+    assert.equal((await db.query(`select count(*)::int as n from public.push_items
+      where kind in ('offer','kudos','recap') and occurs_at < now() + interval '1 day'`)).rows[0].n, 0,
+      "old instant and recap notifications are tidied up");
+    assert.equal((await db.query("select public.push_schema_version() as v")).rows[0].v, 2);
+  } finally {
+    await db.close();
+  }
+});
+
 test("members can create reminder sources for their own visible items before the scheduler runs", async () => {
   const db = await setup();
   const mine = "aaaa1111-1111-4111-8111-111111111111";
