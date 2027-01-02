@@ -240,7 +240,7 @@ export function mountHome(container, store, { goTo, openCheckIn, calendarSync })
       element("span", { className: "streak-info" },
         element("span", { className: `small streak-today${safe ? " good" : ""}` }, todayLine),
         chips,
-        element("span", { className: "muted tiny" }, `${[3, 4, 5].map((hits) => `${hits}/5 +${tierReward(hits)}`).join(" · ")} XP & 🪙 a day`),
+        element("span", { className: "muted tiny" }, `${[3, 4, 5].map((hits) => `${hits}/5 +${tierReward(hits)}`).join(" · ")} XP & coins a day`),
         progressBar((streak - previous) / (next.streak - previous), "Progress to next streak milestone"),
         milestone));
     announceMilestones(data);

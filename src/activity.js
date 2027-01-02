@@ -1,7 +1,14 @@
 import { pastSummaries, RECAP_SEEN_EVENT, summaryContent } from "./couple-ui.js";
 import { addDays } from "./health.js";
 import { KUDOS_SIZES } from "./kudos-ui.js";
+import { localDay } from "./planner.js";
 import { button, element } from "./ui.js";
+
+// Timestamps are stored in UTC; an evening hatch must land on the local day it happened.
+const dayOf = (timestamp) => {
+  const date = timestamp ? new Date(timestamp) : null;
+  return date && !Number.isNaN(date.getTime()) ? localDay(date) : "";
+};
 
 const PAGE = 25;
 const GOAL_PARTS = [
@@ -64,7 +71,7 @@ export function activityEntries(data, userId, { nameFor = () => "Your partner" }
     const rows = { water: rowFor(data.water?.logs, day.date), health: rowFor(data.goals?.logs, day.date) };
     const parts = GOAL_PARTS.filter((part) => Number(rows[part.source]?.[part.column]) > 0).map((part) => part.label);
     const bonuses = (data.goals?.bonuses || []).filter((row) => row.user_id === userId && row.active && Number(row.xp) > 0
-      && String(row.updated_at || "").slice(0, 10) === day.date)
+      && dayOf(row.updated_at) === day.date)
       .map((row) => `${METRIC_ICONS[row.metric] || "🎯"} ${row.period}ly ${row.metric === "screen" ? "screen time" : row.metric} bonus`);
     const all = [...parts, ...bonuses];
     entries.push({ ...day, icon: day.xp < 0 ? "✏️" : "🎯",
@@ -85,7 +92,7 @@ export function activityEntries(data, userId, { nameFor = () => "Your partner" }
   for (const row of data.pets?.owned || []) {
     if (row.user_id !== userId || !row.hatched_at) continue;
     const species = (data.pets.species || []).find((item) => item.id === row.species_id);
-    const date = row.hatched_at.slice(0, 10);
+    const date = dayOf(row.hatched_at);
     entries.push({ date, at: row.hatched_at, xp: 0, coins: 0, kind: "pet", icon: species?.emoji || "🐣",
       text: `Hatched ${row.name || (species ? `a ${species.name}` : "a new pet")}!` });
   }
