@@ -35,6 +35,15 @@
       <stop offset="0" stop-color="#a8d487"/>
       <stop offset="1" stop-color="#5e9a45"/>
     </radialGradient>
+    <linearGradient id="limb" gradientUnits="userSpaceOnUse" x1="0" y1="225" x2="0" y2="370">
+      <stop offset="0" stop-color="#8cc26a"/>
+      <stop offset="1" stop-color="#5e9a45"/>
+    </linearGradient>
+    <clipPath id="aboveRim"><rect x="0" y="0" width="512" height="280"/></clipPath>
+    <mask id="noBody" maskUnits="userSpaceOnUse" x="-50" y="-50" width="612" height="612">
+      <rect x="-50" y="-50" width="612" height="612" fill="#fff"/>
+      <path d="M170 330 L 160 268 C 160 236 200 222 236 222 C 272 222 312 236 312 268 L 302 330 Z" transform="translate(0 5)" fill="#000" clip-path="url(#aboveRim)"/>
+    </mask>
   </defs>
   <rect width="512" height="512" fill="url(#bg)"/>
   <rect x="-40" y="-40" width="592" height="592" rx="150" fill="none" stroke="url(#rim)" stroke-width="110" filter="url(#soft)" opacity="0.85"/>
@@ -54,7 +63,7 @@
   </g>
 
   <!-- neck and body -->
-  <path d="M170 330 L 160 268 C 160 236 200 222 236 222 C 272 222 312 236 312 268 L 302 330 Z" fill="#74ad58" stroke="#3f6f2c" stroke-width="3" stroke-linejoin="round"/>
+  <path d="M170 330 L 160 268 C 160 236 200 222 236 222 C 272 222 312 236 312 268 L 302 330 Z" fill="url(#limb)" stroke="#3f6f2c" stroke-width="3" stroke-linejoin="round"/>
   <path d="M182 256 C 190 236 282 236 290 256 L 298 330 L 174 330 Z" fill="#f3d27e"/>
   <g clip-path="url(#bellyClip)" fill="none" stroke="#d1a94e" stroke-width="4">
     <line x1="170" y1="270" x2="302" y2="270"/>
@@ -96,7 +105,11 @@
   <ellipse cx="160" cy="352" rx="10" ry="26" transform="rotate(-20 160 352)" fill="#fff" opacity="0.4"/>
 
   <g transform="translate(20 0)">
-  <g fill="url(#skin)" stroke="#3f6f2c" stroke-width="3" stroke-linejoin="round">
+  <g mask="url(#noBody)" fill="none" stroke="#3f6f2c" stroke-width="6" stroke-linejoin="round">
+    <path d="M186 240 C 156 240 134 266 134 302 C 134 338 144 364 162 362 C 180 360 188 326 190 298 C 192 276 200 250 186 240 Z" transform="translate(-10 0)"/>
+    <path d="M286 240 C 316 240 338 266 338 302 C 338 338 328 364 310 362 C 292 360 284 326 282 298 C 280 276 272 250 286 240 Z" transform="translate(10 0)"/>
+  </g>
+  <g fill="url(#limb)">
     <path d="M186 240 C 156 240 134 266 134 302 C 134 338 144 364 162 362 C 180 360 188 326 190 298 C 192 276 200 250 186 240 Z" transform="translate(-10 0)"/>
     <path d="M286 240 C 316 240 338 266 338 302 C 338 338 328 364 310 362 C 292 360 284 326 282 298 C 280 276 272 250 286 240 Z" transform="translate(10 0)"/>
   </g>
