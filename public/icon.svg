@@ -69,6 +69,7 @@
     <ellipse cx="236" cy="94" rx="50" ry="20" fill="#cde8ad" opacity="0.35"/>
     <ellipse cx="236" cy="226" rx="84" ry="36" fill="#cde8ad" opacity="0.6"/>
   </g>
+  <path d="M236 78 C 281 78 318 110 318 150 C 318 166 323 172 323 186 C 323 212 284 232 236 232 C 188 232 149 212 149 186 C 149 172 154 166 154 150 C 154 110 191 78 236 78 Z" fill="none" stroke="#3f6f2c" stroke-width="3"/>
   <g>
     <ellipse cx="200" cy="160" rx="17" ry="19" fill="#fff"/>
     <ellipse cx="272" cy="160" rx="17" ry="19" fill="#fff"/>
