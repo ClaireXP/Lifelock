@@ -585,8 +585,10 @@ try {
   assert.ok(scrolledTo > 0, "the page is scrolled down to Rivalry");
   await rivalry.getByRole("button", { name: "Partner's pets ›" }).click();
   await sheet.getByRole("button", { name: "Chick: 🌟 Legendary" }).waitFor();
-  assert.equal(await page.evaluate(() => getComputedStyle(document.body).position), "fixed", "the page behind a sheet is locked");
+  assert.equal(await page.evaluate(() => [getComputedStyle(document.documentElement).overflow, getComputedStyle(document.body).position].join()),
+    "hidden,static", "the page behind a sheet is locked without moving the body");
   await page.mouse.wheel(0, 600);
+  assert.equal(await page.evaluate(() => window.scrollY), scrolledTo, "the page behind a sheet doesn't shift or scroll");
   await sheet.getByText("1 of 3 hatched · 1 legendary").waitFor();
   await sheet.getByRole("button", { name: "My pets", exact: true }).click();
   await sheet.getByRole("button", { name: "Cat: 🥚 Baby" }).click();
@@ -605,7 +607,7 @@ try {
   await shot("pet-showcase");
   await sheet.getByRole("button", { name: "Mochi the Cat: 🥚 Baby" }).waitFor();
   await closeSheet();
-  assert.equal(await page.evaluate(() => [getComputedStyle(document.body).position, window.scrollY].join()), `static,${scrolledTo}`,
+  assert.equal(await page.evaluate(() => [getComputedStyle(document.documentElement).overflow, window.scrollY].join()), `visible,${scrolledTo}`,
     "closing the last sheet unlocks the page where it was");
 
   const tasksPanel = page.locator("#tasks-panel");

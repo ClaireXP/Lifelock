@@ -1,20 +1,18 @@
 import { button, element } from "./ui.js";
 
-// Freezes the page behind open sheets; iOS ignores overflow:hidden on body, so pin it in place instead.
+// Freezes the page behind open sheets with overflow:hidden (see .scroll-locked in style.css).
+// Pinning the body with position:fixed made iOS home-screen apps jump under the status bar.
 let lockedScroll = null;
 export function syncScrollLock() {
   const anyOpen = Boolean(document.querySelector("dialog[open]"));
-  const style = document.body.style;
   if (anyOpen && lockedScroll === null) {
     lockedScroll = window.scrollY;
-    Object.assign(style, { position: "fixed", top: `-${lockedScroll}px`, left: "0", right: "0", width: "100%" });
     document.documentElement.classList.add("scroll-locked");
   } else if (!anyOpen && lockedScroll !== null) {
     const y = lockedScroll;
     lockedScroll = null;
-    Object.assign(style, { position: "", top: "", left: "", right: "", width: "" });
     document.documentElement.classList.remove("scroll-locked");
-    window.scrollTo(0, y);
+    if (window.scrollY !== y) window.scrollTo(0, y);
   }
 }
 
