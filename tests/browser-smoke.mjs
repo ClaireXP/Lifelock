@@ -1254,6 +1254,7 @@ try {
   assert.equal(waterCalls[0].p_units, "imperial");
   assert.ok(Math.abs(waterCalls[0].p_weight_kg - 68) < 0.1);
   assert.ok(Math.abs(waterCalls[0].p_height_cm - 167.6) < 0.1);
+  assert.equal(await sheet.locator("#water-settings > [role=status]").isHidden(), true, "the goal row already says the daily goal");
   await closeSheet();
 
   await page.locator('[data-tab="tasks"]').click();

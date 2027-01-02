@@ -201,7 +201,7 @@ export function waterSettingsCard(store) {
       customRow.hidden = true;
       lockNote.textContent = `🔒 Your goal is locked at ${cupsLabel(locked)}. Use “Change” above to edit it (admin password).`;
       save.textContent = "Save weight & height";
-      status.textContent = `Your goal is ${cupsLabel(locked)} a day.`;
+      status.hidden = true;
     } else {
       save.textContent = "Save water goal";
     }
@@ -274,7 +274,7 @@ export function waterSettingsCard(store) {
       if (error) throw error;
       const created = !loaded;
       loaded = data;
-      status.textContent = `Your goal is ${cupsLabel(Number(data.goal_cups))} a day.`;
+      status.hidden = true;
       notify(created ? "💧 Water goal saved. “Drink water” was added to your daily tasks." : "Water settings updated.");
       try { await store.refresh(); } catch (refreshError) { notify(`Saved, but refresh failed: ${errorMessage(refreshError)}`, true); }
       drawLock();
@@ -310,7 +310,7 @@ export function waterSettingsCard(store) {
       fillHeight(Number(data.height_cm));
       useCustom.checked = data.goal_override != null;
       customGoal.value = data.goal_override != null ? String(Number(data.goal_override)) : "";
-      status.textContent = `Your goal is ${cupsLabel(Number(data.goal_cups))} a day.`;
+      status.hidden = true;
       drawUnits();
       drawRecommendation();
       drawLock();
