@@ -358,6 +358,12 @@ try {
       const row = petRows.find((item) => item.user_id === userId && item.species_id === body.p_species);
       row.nickname = body.p_name.trim() || null;
       data = row.nickname;
+    } else if (name === "set_pet_pinned") {
+      const body = request.postDataJSON();
+      petCalls.push(["set_pet_pinned", body.p_species, body.p_pinned]);
+      const row = petRows.find((item) => item.user_id === userId && item.species_id === body.p_species);
+      row.pinned_at = body.p_pinned ? new Date().toISOString() : null;
+      data = null;
     }
     else if (name === "profiles") data = [profile, partnerProfile];
     else if (name === "ledger") data = ledger;
@@ -547,14 +553,14 @@ try {
   await page.locator('dialog[aria-label="Pet"]').waitFor({ state: "detached" });
   await closeSheet();
   await page.locator('#home-panel [data-quest="cat"]').first().getByText("Cat egg → Baby").waitFor();
-  await page.locator("#home-panel .hero").getByRole("button", { name: /^Cat egg, feeling/ }).waitFor();
+  await page.locator("#home-panel .hero").getByRole("button", { name: /^Cat \(Egg\), feeling/ }).waitFor();
   assert.match(await page.locator("#home-panel .level-line").textContent(), /Cat \(Egg\)/);
   assert.equal(await page.locator('#home-panel .hero-egg [data-quest="cat"] > :first-child').isVisible(), false, "the egg isn't pictured twice");
   Object.assign(petRows.find((row) => row.user_id === userId && row.species_id === "cat"),
     { stage: 1, favorite: true, hatched_at: new Date().toISOString() });
   await page.evaluate(() => window.dispatchEvent(new Event("lifelock:refresh")));
   await page.getByText("🐣 Your Cat hatched! 🐱").waitFor();
-  await page.getByRole("button", { name: /Cat, your companion/ }).waitFor();
+  await page.locator("#home-panel .hero").getByRole("button", { name: /^Cat \(Baby\), feeling/ }).waitFor();
   await page.locator('#home-panel .hero [data-quest="cat"]').getByText("Cat · Baby → Grown").waitFor();
   await shot("home-pets");
 
@@ -568,8 +574,12 @@ try {
   await page.locator("#home-panel").getByRole("button", { name: /^\d+ XP today$/ }).waitFor();
   await rivalry.scrollIntoViewIfNeeded();
   await shot("rivalry");
+  const scrolledTo = await page.evaluate(() => window.scrollY);
+  assert.ok(scrolledTo > 0, "the page is scrolled down to Rivalry");
   await rivalry.getByRole("button", { name: "Partner's pets ›" }).click();
   await sheet.getByRole("button", { name: "Chick: 🌟 Legendary" }).waitFor();
+  assert.equal(await page.evaluate(() => getComputedStyle(document.body).position), "fixed", "the page behind a sheet is locked");
+  await page.mouse.wheel(0, 600);
   await sheet.getByText("1 of 3 hatched · 1 legendary").waitFor();
   await sheet.getByRole("button", { name: "My pets", exact: true }).click();
   await sheet.getByRole("button", { name: "Cat: 🥚 Baby" }).click();
@@ -579,9 +589,17 @@ try {
   assert.deepEqual(petCalls.at(-1), ["set_pet_name", "cat", "Mochi"]);
   await sheet.getByRole("heading", { name: "Mochi the Cat" }).waitFor();
   await shot("pet-name");
+  await sheet.getByRole("button", { name: "📌 Pin to showcase" }).click();
+  await page.getByText("📌 Mochi the Cat is in your showcase.").waitFor();
+  assert.deepEqual(petCalls.at(-1), ["set_pet_pinned", "cat", true]);
+  await sheet.getByRole("button", { name: "📌 Unpin from showcase" }).waitFor();
   await closeSheet();
+  await sheet.getByRole("region", { name: "Pinned pets" }).locator('[data-pinned="cat"]').getByText("Mochi the Cat").waitFor();
+  await shot("pet-showcase");
   await sheet.getByRole("button", { name: "Mochi the Cat: 🥚 Baby" }).waitFor();
   await closeSheet();
+  assert.equal(await page.evaluate(() => [getComputedStyle(document.body).position, window.scrollY].join()), `static,${scrolledTo}`,
+    "closing the last sheet unlocks the page where it was");
 
   const tasksPanel = page.locator("#tasks-panel");
   await page.getByRole("button", { name: "Tasks", exact: true }).click();

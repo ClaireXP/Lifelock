@@ -1,13 +1,3 @@
-export const FORMS = [
-  { level: 1, emoji: "🥚", name: "Egg" },
-  { level: 2, emoji: "🐣", name: "Hatchling" },
-  { level: 3, emoji: "🐥", name: "Fledgling" },
-  { level: 4, emoji: "🦊", name: "Fox kit" },
-  { level: 6, emoji: "🐺", name: "Moon wolf" },
-  { level: 8, emoji: "🐉", name: "Dragon" },
-  { level: 12, emoji: "🐲", name: "Elder dragon" },
-];
-
 // Mirrors lifelock_private.level_for: the largest L with 25*(L-1)*(L+2) <= xp.
 export function xpForLevel(level) {
   return 25 * (level - 1) * (level + 2);
@@ -24,10 +14,6 @@ export function levelProgress(xp) {
   const start = xpForLevel(level);
   const next = xpForLevel(level + 1);
   return { level, current: xp - start, needed: next - start, toNext: next - xp, fraction: (xp - start) / (next - start) };
-}
-
-export function creatureForm(level) {
-  return FORMS.filter((form) => form.level <= level).at(-1);
 }
 
 export function creatureMood({ done, total, streak, lastOutcome, hour }) {

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { creatureForm, creatureMood, levelForXp, levelProgress } from "../src/creature.js";
+import { creatureMood, levelForXp, levelProgress } from "../src/creature.js";
 import {
   completionSeries, cumulative, dateRange, earnHint, perfectDaysToEarn, resolveLayout, streakSeries, sumByDate,
 } from "../src/stats.js";
@@ -12,8 +12,6 @@ test("levels match the database formula and report progress to the next level", 
   assert.equal(levelForXp(100), 2);
   assert.equal(levelForXp(250), 3);
   assert.deepEqual(levelProgress(150), { level: 2, current: 50, needed: 150, toNext: 100, fraction: 50 / 150 });
-  assert.equal(creatureForm(5).name, "Fox kit");
-  assert.equal(creatureForm(40).name, "Elder dragon");
 });
 
 test("creature mood reflects today's progress, streak, and time of day", () => {

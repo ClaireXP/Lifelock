@@ -3,6 +3,7 @@ import { confirmSheet, createSheet } from "./sheet.js";
 import { button, element } from "./ui.js";
 
 export const STAGES = ["Egg", "Baby", "Grown", "Legendary"];
+export const MAX_PINS = 3;
 const STAGE_ICONS = ["🥚", "🐣", "✨", "🌟"];
 export const RARITIES = [
   { id: "common", label: "Common", color: "#9aa5b5" },
@@ -206,6 +207,17 @@ export function openSpecies(store, speciesId, { userId = store.user.id } = {}) {
         busy = false;
       }, "button secondary"));
     }
+    if (mineView && stage >= 1) {
+      const pinnedCount = state.mine.filter((item) => item.pinned_at).length;
+      const pinned = Boolean(row.pinned_at);
+      const pin = button(pinned ? "📌 Unpin from showcase" : pinnedCount >= MAX_PINS ? `📌 Showcase full (${MAX_PINS})` : "📌 Pin to showcase", async () => {
+        pin.disabled = true;
+        await store.mutate("set_pet_pinned", { p_species: species.id, p_pinned: !pinned },
+          pinned ? `${species.emoji} Unpinned.` : `📌 ${petLabel(species, row)} is in your showcase.`);
+      }, "button secondary");
+      pin.disabled = !pinned && pinnedCount >= MAX_PINS;
+      actions.push(pin);
+    }
     let nameForm = null;
     if (mineView && row) {
       const nameInput = element("input", { type: "text", maxlength: 24, placeholder: `Name your ${species.name}`,
@@ -229,7 +241,7 @@ export function openSpecies(store, speciesId, { userId = store.user.id } = {}) {
           element("span", { className: "rarity-chip", style: `--rarity:${rarity.color}` }, rarity.label),
           tagChips(species),
           element("p", { className: "muted small" }, species.blurb),
-          element("p", { className: "small" }, stage > 0 ? `${STAGE_ICONS[stage]} ${mineView ? "You" : store.nameFor(userId)} raised it to ${STAGES[stage]}${row?.favorite ? " · ★ favorite" : ""}`
+          element("p", { className: "small" }, stage > 0 ? `${STAGE_ICONS[stage]} ${mineView ? "You" : store.nameFor(userId)} raised it to ${STAGES[stage]}${row?.favorite ? " · ★ favorite" : ""}${row?.pinned_at ? " · 📌 pinned" : ""}`
             : questing ? "🥚 Incubating now" : ""))),
       nameForm,
       questing ? element("p", { className: "muted small" },
@@ -284,6 +296,7 @@ function speciesTile(store, species, state, userId) {
     "data-species": species.id, "aria-label": `${petLabel(species, row)}: ${status}`,
     style: `--rarity:${rarityOf(species.rarity).color}`, onClick: () => openSpecies(store, species.id, { userId }) },
   timed ? element("span", { className: "timed-badge", "aria-hidden": "true" }, "⏱ Timed") : null,
+  row?.pinned_at ? element("span", { className: "pin-badge", "aria-hidden": "true" }, "📌") : null,
   petAvatar(species, questing && stage === 0 ? 0 : Math.max(stage, 1), { size: "md", locked: !unlocked && !stage }),
   element("strong", { className: "small" }, row?.nickname || species.name),
   row?.nickname ? element("span", { className: "muted tiny" }, species.name) : null,
@@ -382,8 +395,24 @@ export function openCompendium(store, { tab = "eggs" } = {}) {
     } else {
       const shown = state.mine.filter((row) => row.stage >= 1 || row.questing || state.member.saved?.[row.species_id])
         .sort((a, b) => b.stage - a.stage || String(a.hatched_at).localeCompare(String(b.hatched_at)));
+      const pinned = state.mine.filter((row) => row.pinned_at && row.stage >= 1)
+        .sort((a, b) => String(a.pinned_at).localeCompare(String(b.pinned_at)));
+      const showcase = pinned.length
+        ? element("section", { className: "showcase", "aria-label": "Pinned pets" },
+          element("h3", { className: "group-title" }, "📌 Showcase"),
+          element("div", { className: "showcase-row" }, ...pinned.map((row) => {
+            const species = state.speciesById(row.species_id);
+            return element("button", { type: "button", className: "showcase-pet", "data-pinned": row.species_id,
+              style: `--rarity:${rarityOf(species.rarity).color}`, onClick: () => openSpecies(store, species.id, { userId }) },
+            petAvatar(species, row.stage, { size: "lg" }),
+            element("strong", { className: "small" }, petLabel(species, row)),
+            element("span", { className: "muted tiny" }, `${STAGE_ICONS[row.stage]} ${STAGES[row.stage]}`));
+          })))
+        : current === "mine" && state.hatched.length
+          ? element("p", { className: "muted small" }, `📌 Pin up to ${MAX_PINS} pets from their page to show them off here.`) : null;
       content = [
         current === "partner" ? questCard(store, { userId }) : null,
+        showcase,
         shown.length
           ? element("div", { className: "species-grid" }, ...shown.map((row) => speciesTile(store, state.speciesById(row.species_id), state, userId)))
           : element("div", { className: "empty-state" }, element("p", {}, current === "partner" ? "No pets hatched yet." : "Hatch your first egg to start your collection."),

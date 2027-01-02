@@ -533,3 +533,11 @@ dialog.sheet.page { max-height: 94vh; height: 94vh; }
 .tg-event.tg-task.done { opacity: .55; }
 .tg-event.tg-task.done strong { text-decoration: line-through; }
 .task-time { font-variant-numeric: tabular-nums; color: var(--accent); font-weight: 650; }
+.pet-avatar.size-lg { width: 72px; height: 72px; font-size: 3rem; }
+.pin-badge { position: absolute; top: 6px; left: 6px; font-size: .8rem; }
+.showcase { display: grid; gap: 8px; }
+.showcase-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.showcase-pet { display: grid; justify-items: center; gap: 4px; padding: 14px 6px 12px; border-radius: 18px; text-align: center; min-width: 0;
+  background: radial-gradient(circle at 50% 30%, color-mix(in srgb, var(--rarity) 30%, transparent), transparent 70%), var(--surface);
+  border: 1px solid color-mix(in srgb, var(--rarity) 60%, transparent); }
+.showcase-pet strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }dialog.sheet, dialog.sheet .sheet-body { overscroll-behavior: contain; }

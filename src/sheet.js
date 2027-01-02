@@ -1,5 +1,23 @@
 import { button, element } from "./ui.js";
 
+// Freezes the page behind open sheets; iOS ignores overflow:hidden on body, so pin it in place instead.
+let lockedScroll = null;
+export function syncScrollLock() {
+  const anyOpen = Boolean(document.querySelector("dialog[open]"));
+  const style = document.body.style;
+  if (anyOpen && lockedScroll === null) {
+    lockedScroll = window.scrollY;
+    Object.assign(style, { position: "fixed", top: `-${lockedScroll}px`, left: "0", right: "0", width: "100%" });
+    document.documentElement.classList.add("scroll-locked");
+  } else if (!anyOpen && lockedScroll !== null) {
+    const y = lockedScroll;
+    lockedScroll = null;
+    Object.assign(style, { position: "", top: "", left: "", right: "", width: "" });
+    document.documentElement.classList.remove("scroll-locked");
+    window.scrollTo(0, y);
+  }
+}
+
 // Bottom sheet built on <dialog>. Persistent sheets stay in the DOM so their content keeps its state.
 export function createSheet(title, { persistent = false, page = false, onClose } = {}) {
   const heading = element("h2", {}, title);
@@ -12,10 +30,12 @@ export function createSheet(title, { persistent = false, page = false, onClose }
   dialog.addEventListener("close", () => {
     onClose?.();
     if (!persistent) dialog.remove();
+    syncScrollLock();
   });
   document.body.append(dialog);
   function open() {
     if (!dialog.open) dialog.showModal();
+    syncScrollLock();
   }
   function close() {
     if (dialog.open) dialog.close();

@@ -1,4 +1,4 @@
-import { creatureForm, creatureMood, levelProgress } from "./creature.js";
+import { creatureMood, levelProgress } from "./creature.js";
 import { goalsHomeCard } from "./goals-ui.js";
 import { kudosCard } from "./kudos-ui.js";
 import { addDays } from "./health.js";
@@ -23,6 +23,20 @@ function stat(icon, value, label, onClick) {
     element("span", { className: "stat-icon", "aria-hidden": "true" }, icon),
     element("strong", {}, value),
     element("span", { className: "muted tiny" }, label));
+}
+
+// The pet being hatched; between eggs, the favorite pet; null before any egg is picked.
+export function featuredPet(pets) {
+  if (!pets) return null;
+  if (pets.quest?.species) {
+    const { species, stage } = pets.quest;
+    return { species, stage, label: petLabel(species, pets.pet(species.id)), hatching: true };
+  }
+  if (pets.favorite) {
+    const { species, row } = pets.favorite;
+    return { species, stage: row.stage, label: petLabel(species, row), hatching: false };
+  }
+  return null;
 }
 
 export function xpToday(data, userId) {
@@ -95,28 +109,20 @@ export function mountHome(container, store, { goTo, openCheckIn }) {
     const mood = creatureMood({ done: required.filter((item) => item.done).length, total: required.length,
       streak: state.streak, lastOutcome: lastResult?.outcome, hour: new Date().getHours() });
     const progress = levelProgress(Number(state.xp));
-    const form = creatureForm(progress.level);
     const pets = data.pets.ready ? petState(store) : null;
-    const companion = pets?.favorite;
-    // Before the first hatch, show the egg being hatched rather than a generic level creature.
-    const hatching = !companion && pets?.quest?.species ? pets.quest : null;
+    const shown = featuredPet(pets);
     hero.className = `hero mood-${mood.key}`;
-    egg.classList.toggle("same-pet", Boolean(hatching));
+    egg.classList.toggle("same-pet", Boolean(shown?.hatching));
+    const name = shown ? `${shown.label}${shown.stage === 3 ? " 👑" : ` (${STAGES[shown.stage]})`}` : "No egg yet";
     hero.replaceChildren(
       element("div", { className: "creature-stage" },
-        companion
-          ? element("button", { type: "button", className: "creature companion", "aria-label": `${petLabel(companion.species, companion.row)}, your companion, feeling ${mood.key}`,
-            onClick: () => openCompendium(store, { tab: "mine" }) }, petAvatar(companion.species, companion.row.stage, { size: "hero" }))
-          : hatching
-            ? element("button", { type: "button", className: "creature companion", "aria-label": `${petLabel(hatching.species, pets.pet(hatching.species.id))} egg, feeling ${mood.key}`,
-              onClick: () => openCompendium(store) }, petAvatar(hatching.species, hatching.stage, { size: "hero" }))
-            : element("div", { className: "creature", role: "img", "aria-label": `${form.name}, feeling ${mood.key}` }, form.emoji),
+        element("button", { type: "button", className: "creature companion", "aria-label": `${name}, feeling ${mood.key}`,
+          onClick: () => openCompendium(store, shown && !shown.hatching ? { tab: "mine" } : undefined) },
+        shown ? petAvatar(shown.species, shown.stage, { size: "hero" }) : "🥚"),
         element("span", { className: "mood-face", "aria-hidden": "true" }, mood.face)),
       element("div", { className: "hero-info" },
         element("p", { className: "speech" }, mood.message),
-        element("p", { className: "level-line" }, element("strong", {}, `Level ${progress.level}`),
-          ` · ${companion ? `${petLabel(companion.species, companion.row)}${companion.row.stage === 3 ? " 👑" : ` (${STAGES[companion.row.stage]})`}`
-            : hatching ? `${petLabel(hatching.species, pets.pet(hatching.species.id))} (${STAGES[hatching.stage]})` : form.name}`),
+        element("p", { className: "level-line" }, element("strong", {}, `Level ${progress.level}`), ` · ${name}`),
         progressBar(progress.fraction, "Progress to next level"),
         element("p", { className: "muted tiny" },
           `${progress.current.toLocaleString()} / ${progress.needed.toLocaleString()} XP · ${progress.toNext.toLocaleString()} to level ${progress.level + 1}`)),
@@ -196,16 +202,15 @@ export function mountHome(container, store, { goTo, openCheckIn }) {
     partner.replaceChildren(element("h3", { className: "group-title" }, "Together"),
       ...partners.map((profile) => {
         const theirs = todayAgenda(data.tasks, data.assignments, profile.id, state.local_date, data.completions, data.voids);
-        const theirForm = creatureForm(levelProgress(Number(profile.xp)).level);
-        const theirPet = pets ? petState(store, profile.id).favorite : null;
+        const theirPet = featuredPet(pets ? petState(store, profile.id) : null);
         return element("div", { className: "partner-card" },
           theirPet
-            ? petAvatar(theirPet.species, theirPet.row.stage, { size: "sm" })
-            : element("span", { className: "partner-creature", "aria-hidden": "true" }, theirForm.emoji),
+            ? petAvatar(theirPet.species, theirPet.stage, { size: "sm" })
+            : element("span", { className: "partner-creature", "aria-hidden": "true" }, "🥚"),
           element("div", { className: "grow" },
             element("strong", {}, store.nameFor(profile.id)),
             element("p", { className: "muted small" },
-              `Lv ${levelProgress(Number(profile.xp)).level} ${theirPet ? petLabel(theirPet.species, theirPet.row) : theirForm.name} · 🔥 ${profile.streak} · ⭐ ${Number(profile.xp).toLocaleString()} XP`),
+              `Lv ${levelProgress(Number(profile.xp)).level}${theirPet ? ` ${theirPet.label}` : ""} · 🔥 ${profile.streak} · ⭐ ${Number(profile.xp).toLocaleString()} XP`),
             theirs.length ? progressBar(theirs.filter((item) => item.done).length / theirs.length, "Partner progress today") : null),
           element("span", { className: "muted small" }, theirs.length
             ? `${theirs.filter((item) => item.done).length}/${theirs.length}` : "free day"));
