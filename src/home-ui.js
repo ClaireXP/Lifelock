@@ -98,18 +98,25 @@ export function mountHome(container, store, { goTo, openCheckIn }) {
     const form = creatureForm(progress.level);
     const pets = data.pets.ready ? petState(store) : null;
     const companion = pets?.favorite;
+    // Before the first hatch, show the egg being hatched rather than a generic level creature.
+    const hatching = !companion && pets?.quest?.species ? pets.quest : null;
     hero.className = `hero mood-${mood.key}`;
+    egg.classList.toggle("same-pet", Boolean(hatching));
     hero.replaceChildren(
       element("div", { className: "creature-stage" },
         companion
           ? element("button", { type: "button", className: "creature companion", "aria-label": `${petLabel(companion.species, companion.row)}, your companion, feeling ${mood.key}`,
             onClick: () => openCompendium(store, { tab: "mine" }) }, petAvatar(companion.species, companion.row.stage, { size: "hero" }))
-          : element("div", { className: "creature", role: "img", "aria-label": `${form.name}, feeling ${mood.key}` }, form.emoji),
+          : hatching
+            ? element("button", { type: "button", className: "creature companion", "aria-label": `${petLabel(hatching.species, pets.pet(hatching.species.id))} egg, feeling ${mood.key}`,
+              onClick: () => openCompendium(store) }, petAvatar(hatching.species, hatching.stage, { size: "hero" }))
+            : element("div", { className: "creature", role: "img", "aria-label": `${form.name}, feeling ${mood.key}` }, form.emoji),
         element("span", { className: "mood-face", "aria-hidden": "true" }, mood.face)),
       element("div", { className: "hero-info" },
         element("p", { className: "speech" }, mood.message),
         element("p", { className: "level-line" }, element("strong", {}, `Level ${progress.level}`),
-          ` · ${companion ? `${petLabel(companion.species, companion.row)}${companion.row.stage === 3 ? " 👑" : ` (${STAGES[companion.row.stage]})`}` : form.name}`),
+          ` · ${companion ? `${petLabel(companion.species, companion.row)}${companion.row.stage === 3 ? " 👑" : ` (${STAGES[companion.row.stage]})`}`
+            : hatching ? `${petLabel(hatching.species, pets.pet(hatching.species.id))} (${STAGES[hatching.stage]})` : form.name}`),
         progressBar(progress.fraction, "Progress to next level"),
         element("p", { className: "muted tiny" },
           `${progress.current.toLocaleString()} / ${progress.needed.toLocaleString()} XP · ${progress.toNext.toLocaleString()} to level ${progress.level + 1}`)),

@@ -151,6 +151,7 @@ dialog.sheet::backdrop { background: rgba(0, 0, 0, .55); }
 .hero-egg-title { font-size: .95rem; }
 .hero-egg .quest-card { background: rgba(255, 255, 255, .05); padding: 12px 14px; }
 .hero-egg .quest-card.empty { background: transparent; }
+.hero-egg.same-pet .quest-card > :first-child { display: none; }
 .speech { position: relative; background: rgba(255, 255, 255, .08); border-radius: 14px; padding: 9px 12px; font-size: .9rem; line-height: 1.35; }
 .level-line { font-size: .95rem; }
 .mood-ecstatic .creature { animation: bounce .8s ease-in-out infinite; }

@@ -547,6 +547,9 @@ try {
   await page.locator('dialog[aria-label="Pet"]').waitFor({ state: "detached" });
   await closeSheet();
   await page.locator('#home-panel [data-quest="cat"]').first().getByText("Cat egg → Baby").waitFor();
+  await page.locator("#home-panel .hero").getByRole("button", { name: /^Cat egg, feeling/ }).waitFor();
+  assert.match(await page.locator("#home-panel .level-line").textContent(), /Cat \(Egg\)/);
+  assert.equal(await page.locator('#home-panel .hero-egg [data-quest="cat"] > :first-child').isVisible(), false, "the egg isn't pictured twice");
   Object.assign(petRows.find((row) => row.user_id === userId && row.species_id === "cat"),
     { stage: 1, favorite: true, hatched_at: new Date().toISOString() });
   await page.evaluate(() => window.dispatchEvent(new Event("lifelock:refresh")));
